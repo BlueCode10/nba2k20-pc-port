@@ -19,7 +19,7 @@ struct Screen{ int cap=0; /* most frames per second, 0 = no cap */ int W=1280,H=
     layout(); }
   void toggle(){ fullscreen(!full); save(W,H); }
   static LRESULT CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){ if(m==WM_NCHITTEST) return HTTRANSPARENT; if(m==WM_ERASEBKGND) return 1; return DefWindowProcA(h,m,w,l); }
-  HWND create(WNDPROC wp){ HINSTANCE in=GetModuleHandleA(0); WNDCLASSA k{}; k.lpfnWndProc=wp; k.hInstance=in; k.lpszClassName="nba2k20port"; k.hCursor=LoadCursor(0,IDC_ARROW); k.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassA(&k); k.lpfnWndProc=viewProc; k.lpszClassName="nba2k20view"; k.hbrBackground=0; RegisterClassA(&k);
+  HWND create(WNDPROC wp){ HINSTANCE in=GetModuleHandleA(0); WNDCLASSA k{}; k.lpfnWndProc=wp; k.hInstance=in; k.lpszClassName="nba2k20port"; k.hIcon=LoadIconA(in,MAKEINTRESOURCEA(1)); k.hCursor=LoadCursor(0,IDC_ARROW); k.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassA(&k); k.lpfnWndProc=viewProc; k.lpszClassName="nba2k20view"; k.hbrBackground=0; RegisterClassA(&k);
     // the window starts at the picture size, or the largest size of that shape that fits the desktop
     RECT wa; SystemParametersInfoA(SPI_GETWORKAREA,0,&wa,0); RECT e{0,0,0,0}; AdjustWindowRect(&e,ST,FALSE); int bw=e.right-e.left,bh=e.bottom-e.top,mw=wa.right-wa.left-bw,mh=wa.bottom-wa.top-bh,w=W,h=H; if(w>mw){w=mw;h=w*H/W;} if(h>mh){h=mh;w=h*W/H;}
     top=CreateWindowA("nba2k20port","NBA 2K20",ST|WS_VISIBLE,wa.left+(wa.right-wa.left-w-bw)/2,wa.top+(wa.bottom-wa.top-h-bh)/2,w+bw,h+bh,0,0,in,0); view=CreateWindowA("nba2k20view","",WS_CHILD|WS_VISIBLE,0,0,w,h,top,0,in,0); layout(); if(full) fullscreen(true); return top; }

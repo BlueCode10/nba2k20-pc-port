@@ -19,19 +19,26 @@ Not affiliated with or endorsed by 2K, Take-Two Interactive or the NBA.
 
 ## Controls in a match
 
-| Keyboard | Controller | With the ball | On defense |
+Every keyboard key can be changed on the launcher's **CONTROLS** page: click a key, then press the new one.
+
+| Keyboard (default) | Controller | With the ball | On defense |
 |---|---|---|---|
 | W A S D | Left stick | Move | Move |
 | Shift | RT | Sprint | Sprint |
-| Space or J | X | Shoot (hold) | Steal |
-| K | A | Pass; twice: alley-oop | Switch player |
-| I | Y | Hold: pick; twice: post up | Block or rebound |
+| / | X | Shoot (hold) | Steal |
+| . | A | Pass; twice: alley-oop | Switch player |
+| , | Y twice | Post up | Block or rebound |
 | Arrow keys | Right stick | Dribble moves | Raise hands |
 | Ctrl | LT | | Tight defense, box out |
 | Q | LB | | Defensive assist |
-| V | R3 | Takeover, when the meter is full | |
+| E | R3 | Takeover, when the meter is full | |
+| L | B | | |
+| C | L3 | | |
 | Enter | Start | Pause and continue | |
+| Tab | Back | | |
 | Esc | | Back | |
+
+RB has no key by default. Keys 1-4 are the D-pad. Esc, F11 and F1 keep their own jobs.
 
 ## Using it
 

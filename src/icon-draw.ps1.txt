@@ -1,0 +1,48 @@
+Add-Type -AssemblyName System.Drawing
+$out=$args[0]
+function Round($g,$x,$y,$w,$h,$r){ $p=New-Object System.Drawing.Drawing2D.GraphicsPath; $d=$r*2; $p.AddArc($x,$y,$d,$d,180,90); $p.AddArc($x+$w-$d,$y,$d,$d,270,90); $p.AddArc($x+$w-$d,$y+$h-$d,$d,$d,0,90); $p.AddArc($x,$y+$h-$d,$d,$d,90,90); $p.CloseFigure(); return $p }
+foreach($n in 256,64,48,40,32,24,20,16){
+ $b=New-Object System.Drawing.Bitmap $n,$n; $g=[System.Drawing.Graphics]::FromImage($b); $g.SmoothingMode='AntiAlias'; $g.TextRenderingHint='AntiAliasGridFit'; $g.InterpolationMode='HighQualityBicubic'
+ $k=$n/256.0; $g.ScaleTransform($k,$k)
+ $m=if($n -ge 48){6}else{2}; $bg=Round $g $m $m (256-2*$m) (256-2*$m) 46
+ $g.SetClip($bg)
+ $lg=New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle 0,0,256,256),([System.Drawing.Color]::FromArgb(255,150,18,26)),([System.Drawing.Color]::FromArgb(255,22,4,8)),90; $g.FillRectangle($lg,0,0,256,256)
+ # arena light glow
+ $gp=New-Object System.Drawing.Drawing2D.GraphicsPath; $gp.AddEllipse(-40,-90,336,250); $pb=New-Object System.Drawing.Drawing2D.PathGradientBrush $gp; $pb.CenterColor=[System.Drawing.Color]::FromArgb(150,255,90,70); $pb.SurroundColors=@([System.Drawing.Color]::FromArgb(0,255,60,60)); $g.FillPath($pb,$gp)
+ if($n -gt 24){
+ # hoop ring with a net, below the title
+ $cx=128; $ry=162; $rw=100; $rh=26; $nb=240; $bw=56
+ $C=[System.Drawing.Color]; $orange=$C::FromArgb(255,255,110,30); $dark=$C::FromArgb(255,150,45,10)
+ $tw=if($n -ge 48){12}else{18}
+ # backboard: glass with a white frame and the shooter's square, the rim hangs from its bottom edge
+ $bp=Round $g 30 58 196 130 8; $g.FillPath((New-Object System.Drawing.SolidBrush ($C::FromArgb(70,235,240,255))),$bp); $fw=if($n -ge 48){7}else{12}; $g.DrawPath((New-Object System.Drawing.Pen ($C::FromArgb(245,250,250,255)),$fw),$bp)
+ $sq=if($n -ge 48){6}else{10}; $g.DrawRectangle((New-Object System.Drawing.Pen ($C::FromArgb(255,235,40,45)),$sq),88,106,80,50)
+ $g.FillRectangle((New-Object System.Drawing.SolidBrush ($C::FromArgb(255,90,90,100))),118,154,20,($ry-154+6))
+ $back=New-Object System.Drawing.Pen $dark,$tw; $g.DrawArc($back,($cx-$rw/2),$ry,$rw,$rh,180,180)
+ # net: strings from the rim down to a narrower bottom, crossing
+ $nw=if($n -ge 48){3.2}else{6}; $np=New-Object System.Drawing.Pen ($C::FromArgb(230,245,245,250)),$nw
+ # back half of the net, seen through the ring
+ $npb=New-Object System.Drawing.Pen ($C::FromArgb(150,200,200,210)),($nw*0.85)
+ $k=8; for($i=0;$i -le $k;$i++){ $a=[Math]::PI*$i/$k; $x1=$cx-[Math]::Cos($a)*$rw/2; $y1=$ry+$rh/2-[Math]::Sin($a)*$rh/2; $a2=[Math]::PI*([Math]::Min($k,$i+2))/$k; $x2=$cx-[Math]::Cos($a2)*$bw/2; $a3=[Math]::PI*([Math]::Max(0,$i-2))/$k; $x3=$cx-[Math]::Cos($a3)*$bw/2; $y2=$nb; $g.DrawLine($npb,$x1,$y1,$x2,$y2); $g.DrawLine($npb,$x1,$y1,$x3,$y2) }
+ $k=8; for($i=0;$i -le $k;$i++){ $a=[Math]::PI*$i/$k; $x1=$cx-[Math]::Cos($a)*$rw/2; $y1=$ry+$rh/2+[Math]::Sin($a)*$rh/2; $a2=[Math]::PI*([Math]::Min($k,$i+2))/$k; $x2=$cx-[Math]::Cos($a2)*$bw/2; $a3=[Math]::PI*([Math]::Max(0,$i-2))/$k; $x3=$cx-[Math]::Cos($a3)*$bw/2; $y2=$nb; $g.DrawLine($np,$x1,$y1,$x2,$y2); $g.DrawLine($np,$x1,$y1,$x3,$y2) }
+ if($n -ge 48){ $g.DrawArc($np,($cx-($rw+$bw)/4),($ry+$rh/2+($nb-$ry-$rh/2)*0.5-14),($rw+$bw)/2,28,0,180) }
+ # front of the rim over the net
+ $fr=New-Object System.Drawing.Pen $orange,$tw; $g.DrawArc($fr,($cx-$rw/2),$ry,$rw,$rh,0,180)
+ $hl=New-Object System.Drawing.Pen ($C::FromArgb(200,255,190,120)),($tw*0.3); $g.DrawArc($hl,($cx-$rw/2),($ry+$tw*0.15),$rw,$rh,20,140)
+ }
+ # darken bottom so the text reads
+ $sh=New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle 0,0,256,256),([System.Drawing.Color]::FromArgb(0,0,0,0)),([System.Drawing.Color]::FromArgb(120,0,0,0)),90; $g.FillRectangle($sh,0,0,256,256)
+ # 2K20 text
+ $ff=New-Object System.Drawing.FontFamily 'Segoe UI Black'; $sf=[System.Drawing.StringFormat]::GenericTypographic
+ $tp=New-Object System.Drawing.Drawing2D.GraphicsPath; $tp2=New-Object System.Drawing.Drawing2D.GraphicsPath
+ if($n -ge 40){ $em=112; $tp.AddString('2K',$ff,3,$em,(New-Object System.Drawing.PointF(14,30)),$sf); $w1=$tp.GetBounds().Right; $tp2.AddString('20',$ff,3,$em,(New-Object System.Drawing.PointF(($w1-2),30)),$sf) }
+ else { $em=150; $tp.AddString('2K',$ff,3,$em,(New-Object System.Drawing.PointF(18,22)),$sf) }
+ # fit width
+ $all=New-Object System.Drawing.Drawing2D.GraphicsPath; $all.AddPath($tp,$false); if($n -ge 40){$all.AddPath($tp2,$false)}; $r=$all.GetBounds(); $fit=if($n -ge 40){216}else{246}; $s=[Math]::Min(1.6,$fit/$r.Width); $mx=New-Object System.Drawing.Drawing2D.Matrix; $mx.Translate(-$r.X,-$r.Y,'Append'); $mx.Scale($s,$s,'Append'); $ty=if($n -ge 40){34}else{(256-$r.Height*$s)/2}; $mx.Translate(((256-$r.Width*$s)/2),$ty,'Append'); $sk=New-Object System.Drawing.Drawing2D.Matrix 1,0,-0.18,1,0,0; $mx.Multiply($sk,'Append'); $mx.Translate(($r.Height*$s*0.09+$ty*0.18),0,'Append')
+ $tp.Transform($mx); $tp2.Transform($mx)
+ $ow=if($n -ge 40){14}else{22}; $op=New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(230,10,2,4)),$ow; $op.LineJoin='Round'; $g.DrawPath($op,$tp); if($n -ge 40){$g.DrawPath($op,$tp2)}
+ $wp=New-Object System.Drawing.Pen ([System.Drawing.Color]::White),($ow*0.36); $wp.LineJoin='Round'; $g.DrawPath($wp,$tp)
+ $red=New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle 0,20,256,130),([System.Drawing.Color]::FromArgb(255,255,60,60)),([System.Drawing.Color]::FromArgb(255,200,12,24)),90; $g.FillPath($red,$tp)
+ if($n -ge 40){ $wh=New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle 0,20,256,130),([System.Drawing.Color]::White),([System.Drawing.Color]::FromArgb(255,205,205,215)),90; $g.FillPath($wh,$tp2) }
+ $g.ResetClip()
+ $b.Save("$out\i$n.png",[System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose() }

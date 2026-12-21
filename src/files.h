@@ -41,6 +41,16 @@ inline bool haveAll(){ return checkApk(cfg.get("apk")).ok&&checkObb(cfg.get("mai
 inline void findEverywhere(){ int b=20000; const char*u=getenv("USERPROFILE"); if(!u) return; std::string h=u; std::replace(h.begin(),h.end(),'\\','/'); for(auto d:{"/Downloads","/Documents","/Desktop"}) if(!haveAll()) findFiles(h+d,3,b); }
 // the graphics translator (ANGLE): our own copy in the angle folder, or next to the game
 inline std::string findAngle(){ std::vector<std::string> t{exeDir()+"/angle",exeDir()}; for(auto&p:t) if(exists(p+"/libEGL.dll")&&exists(p+"/libGLESv2.dll")) return p; return ""; }
+// The mod's first-launch save pack, done the way the APK's own start-up code (com.savegame.SavesRestoring) does it on Android:
+// on the very first start it unzips assets/RYOJINFILES (rosters, careers, the mod's profile and settings) into the app's data folder.
+// Like Android it replaces whatever files are already there (the user asked for that, 2026-12-21).
+inline std::string restoreSaves(const std::string&apk,const std::string&app){ std::string mark=app+"/shared_prefs/savegame.notfirst"; if(exists(mark)) return "";
+  Zip z; if(!z.open(apk)||!z.m.count("assets/RYOJINFILES")) return ""; std::vector<u8> b; if(!z.read("assets/RYOJINFILES",b)) return "the save pack in the APK could not be read";
+  std::string tmp=app+".pack.tmp"; mkdirs(app+"/"); { FILE*f=fopen(tmp.c_str(),"wb"); if(!f) return "cannot write "+tmp; bool ok=fwrite(b.data(),1,b.size(),f)==b.size(); if(fclose(f)||!ok){ remove(tmp.c_str()); return "cannot write "+tmp+" (disk full?)"; } } b.clear();
+  Zip p; if(!p.open(tmp)){ remove(tmp.c_str()); return "the save pack is not a zip"; } int n=0; std::string err;
+  for(auto&[name,e]:p.m){ if(name.empty()||name.back()=='/'||name.find("..")!=std::string::npos) continue; std::string out=app+"/"+name;     std::vector<u8> d; if(!p.read(name,d)){ err="the save pack is damaged ("+name+")"; break; } mkdirs(out); FILE*f=fopen(out.c_str(),"wb"); if(!f){ err="cannot write "+out; break; } bool ok=fwrite(d.data(),1,d.size(),f)==d.size(); if(fclose(f)||!ok){ err="cannot write "+out+" (disk full?)"; break; } n++; }
+  remove(tmp.c_str()); if(!err.empty()) return err; mkdirs(mark); if(FILE*f=fopen(mark.c_str(),"wb")) fclose(f);
+  printf("restoring the mod's saves (first start, as on Android): %d files unpacked\n",n); return ""; }
 // copies the game's code out of the chosen APK when game\libs does not match it
 inline const char*const MODLIBS[]={"libBodyHook.so","libRJD2Kcontroller_core.so","libRJD2Kcontroller.so","libpwipe.so"}; // add-ons inside the NBA2K27 mod
 inline std::string unpackLibs(const std::string&apk,const std::string&dir){ Zip z; if(!z.open(apk)) return "cannot read the APK"; _mkdir(dir.c_str()); std::vector<std::pair<const char*,bool>> all; for(auto l:LIBS) all.push_back({l,true}); for(auto l:MODLIBS) all.push_back({l,false}); for(auto [l,must]:all){ std::string n=std::string("lib/arm64-v8a/")+l,p=dir+"/"+l; auto i=z.m.find(n); if(i==z.m.end()&&!must){ remove(p.c_str()); continue; } if(i==z.m.end()) return "the APK has no "+n; if(fileSize(p)==i->second.size){ std::vector<u8> b(i->second.size); FILE*f=fopen(p.c_str(),"rb"); bool r=f&&fread(b.data(),1,b.size(),f)==b.size(); if(f) fclose(f); if(r&&crc32(0,b.data(),b.size())==i->second.crc) continue; }
