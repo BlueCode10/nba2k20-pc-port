@@ -73,3 +73,7 @@ LLVM=/c/tools/llvm-mingw ./build.sh                        # makes out/nba2k20.e
 - Only APK v98.0.2 is tested.
 - A rare crash while a match loads has been seen with a modded APK (about 1 in 10 loads); cause not found yet.
 - No online features: network access is refused on purpose.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). It covers this repository's code only, not the game.
