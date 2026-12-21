@@ -1,0 +1,75 @@
+# NBA 2K20 Mobile on Windows (unofficial)
+
+A loader that runs the Android version of **NBA 2K20 Mobile** (v98.0.2) on Windows, using **your own copy** of the game. It is not an emulator for all of Android: it loads the game's ARM64 libraries itself, translates their code to x86-64 with [dynarmic](https://github.com/azahar-emu/dynarmic), and answers the Android and Linux calls the game makes with Windows ones.
+
+**No game files are in this repository.** You need the APK and the two OBB data files from a copy you own (for example exported from your own phone). Nothing here unlocks paid content or skips a purchase check.
+
+Not affiliated with or endorsed by 2K, Take-Two Interactive or the NBA.
+
+![Launcher](docs/launcher.png)
+
+## What works
+
+- Menus, matches, careers and saves, with sound
+- 540p to 4K, window or fullscreen (F11 / Alt+Enter), optional FPS cap (30/60/90)
+- Mouse in menus (a click is a touch); keyboard or Xbox-style controller in matches; the phone's on-screen buttons stay hidden
+- R3 (or V) starts Takeover when the meter is full
+- A launcher to pick the APK, OBBs and graphics settings
+- Modded APKs that bring their own add-on libraries and menu videos (tested with one mod)
+
+## Controls in a match
+
+| Keyboard | Controller | With the ball | On defense |
+|---|---|---|---|
+| W A S D | Left stick | Move | Move |
+| Shift | RT | Sprint | Sprint |
+| Space or J | X | Shoot (hold) | Steal |
+| K | A | Pass; twice: alley-oop | Switch player |
+| I | Y | Hold: pick; twice: post up | Block or rebound |
+| Arrow keys | Right stick | Dribble moves | Raise hands |
+| Ctrl | LT | | Tight defense, box out |
+| Q | LB | | Defensive assist |
+| V | R3 | Takeover, when the meter is full | |
+| Enter | Start | Pause and continue | |
+| Esc | | Back | |
+
+## Using it
+
+1. Build `nba2k20.exe` (below) and put it in a folder of its own.
+2. Put ANGLE's `libEGL.dll` and `libGLESv2.dll` in an `angle` folder next to it. ANGLE turns the game's OpenGL ES into Direct3D.
+3. Start `nba2k20.exe`. The launcher asks for the APK, the main OBB and the patch OBB (it only reads them), then press **PLAY**.
+
+Saves and settings are kept in the `game` folder next to the exe. `last-run.txt` holds the log of the last game.
+
+## Building
+
+Needs [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (x86_64), CMake, Ninja, Git and the Boost headers. In Git Bash:
+
+```bash
+LLVM=/c/tools/llvm-mingw BOOST=/c/tools/boost ./deps.sh   # gets dynarmic, applies patches/dynarmic.patch, builds it
+LLVM=/c/tools/llvm-mingw ./build.sh                        # makes out/nba2k20.exe
+```
+
+`patches/dynarmic.patch` makes dynarmic's W^X mode work on Windows and fixes a flags bug (`ANDS`/`TST` folded away by constant propagation).
+
+## Source map
+
+| File | What it does |
+|---|---|
+| `src/nba.cpp` | start-up, window, main loop, the game's Java side (JNI answers) |
+| `src/core.h` | ELF loading and linking, dynarmic set-up, threads |
+| `src/libc.h` | the C library and Android NDK functions the game calls |
+| `src/linux.h` | direct Linux calls, `/proc`, `dlopen` (for add-on libraries of modded APKs) |
+| `src/audio.h` | FMOD's Android audio output to Windows waveOut |
+| `src/media.h` | Android media decoding through Media Foundation (menu videos) |
+| `src/screen.h` | resolution, fullscreen, FPS cap |
+| `src/pad.h`, `src/takeover.h` | controller and keyboard, Takeover on R3 |
+| `src/cloth.h`, `src/warm.h`, `src/hitch.h`, `src/prof.h` | speed: cloth on helper threads, code translated ahead, frame-time logging |
+| `src/files.h`, `src/launcher.h` | finding and checking game files, the launcher |
+| `tests/` | small checks used while developing |
+
+## Known issues
+
+- Only APK v98.0.2 is tested.
+- A rare crash while a match loads has been seen with a modded APK (about 1 in 10 loads); cause not found yet.
+- No online features: network access is refused on purpose.

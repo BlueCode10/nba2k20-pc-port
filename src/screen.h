@@ -1,0 +1,26 @@
+// Picture size, window size and fullscreen. The game draws at W x H; Windows scales that to the window.
+#pragma once
+#include "files.h"
+struct Screen{ int cap=0; /* most frames per second, 0 = no cap */ int W=1280,H=720; bool full=false; HWND top=0,view=0; WINDOWPLACEMENT place{sizeof(WINDOWPLACEMENT)};
+  static constexpr int CAPS[4]={0,30,60,90}; void pickCap(int c){ for(int k:CAPS) if(k==c) cap=c; }
+  static constexpr int N=6; static constexpr int S[N][2]={{960,540},{1280,720},{1600,900},{1920,1080},{2560,1440},{3840,2160}};
+  static constexpr DWORD ST=WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN;
+  void pick(int w,int h){ for(auto&s:S) if(s[0]==w&&s[1]==h){W=w;H=h;} }
+  void fromCfg(){ int a,c; if(sscanf(cfg.get("resolution").c_str(),"%dx%d",&a,&c)==2) pick(a,c); full=cfg.get("fullscreen")=="1"; cap=0; pickCap(atoi(cfg.get("fpscap").c_str())); }
+  void load(const std::string&p){ cfg.load(p); fromCfg(); int a,c; if(const char*e=getenv("RES")) if(sscanf(e,"%dx%d",&a,&c)==2) pick(a,c); if(const char*e=getenv("FULL")) full=atoi(e)!=0; if(const char*e=getenv("FPSCAP")) pickCap(atoi(e)); }
+  void save(int w,int h){ cfg.v["resolution"]=std::to_string(w)+"x"+std::to_string(h); cfg.v["fullscreen"]=full?"1":"0"; cfg.v["fpscap"]=std::to_string(cap); cfg.save(); }
+  // called right before a picture is shown: waits until it is due
+  void pace(){ static double due=0; if(!cap) return; double p=1.0/cap,t=now(); due+=p; if(due<t-p||due>t+p*2){ due=t; return; } if(due-t>.0015) nap(due-t-.001); while(now()<due) _mm_pause(); }
+  void layout(){ RECT r; GetClientRect(top,&r); int w=r.right,h=r.bottom; if(w<=0||h<=0||!view) return; int a=w,b=(int)((i64)w*H/W); if(b>h){b=h;a=(int)((i64)h*W/H);} MoveWindow(view,(w-a)/2,(h-b)/2,a,b,TRUE); }
+  // mouse position in the window -> position in the game's picture
+  void map(float&x,float&y){ RECT r; GetClientRect(view,&r); POINT p{0,0}; MapWindowPoints(view,top,&p,1); if(r.right>0&&r.bottom>0){ x=std::clamp((x-p.x)*W/r.right,0.f,W-1.f); y=std::clamp((y-p.y)*H/r.bottom,0.f,H-1.f); } }
+  void fullscreen(bool on){ full=on; if(on){ GetWindowPlacement(top,&place); MONITORINFO m{sizeof m}; GetMonitorInfoA(MonitorFromWindow(top,MONITOR_DEFAULTTONEAREST),&m); SetWindowLongA(top,GWL_STYLE,WS_POPUP|WS_VISIBLE|WS_CLIPCHILDREN); SetWindowPos(top,HWND_TOP,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,m.rcMonitor.bottom-m.rcMonitor.top,SWP_FRAMECHANGED); }
+    else { SetWindowLongA(top,GWL_STYLE,ST|WS_VISIBLE); SetWindowPlacement(top,&place); SetWindowPos(top,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED); }
+    layout(); }
+  void toggle(){ fullscreen(!full); save(W,H); }
+  static LRESULT CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){ if(m==WM_NCHITTEST) return HTTRANSPARENT; if(m==WM_ERASEBKGND) return 1; return DefWindowProcA(h,m,w,l); }
+  HWND create(WNDPROC wp){ HINSTANCE in=GetModuleHandleA(0); WNDCLASSA k{}; k.lpfnWndProc=wp; k.hInstance=in; k.lpszClassName="nba2k20port"; k.hCursor=LoadCursor(0,IDC_ARROW); k.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassA(&k); k.lpfnWndProc=viewProc; k.lpszClassName="nba2k20view"; k.hbrBackground=0; RegisterClassA(&k);
+    // the window starts at the picture size, or the largest size of that shape that fits the desktop
+    RECT wa; SystemParametersInfoA(SPI_GETWORKAREA,0,&wa,0); RECT e{0,0,0,0}; AdjustWindowRect(&e,ST,FALSE); int bw=e.right-e.left,bh=e.bottom-e.top,mw=wa.right-wa.left-bw,mh=wa.bottom-wa.top-bh,w=W,h=H; if(w>mw){w=mw;h=w*H/W;} if(h>mh){h=mh;w=h*W/H;}
+    top=CreateWindowA("nba2k20port","NBA 2K20",ST|WS_VISIBLE,wa.left+(wa.right-wa.left-w-bw)/2,wa.top+(wa.bottom-wa.top-h-bh)/2,w+bw,h+bh,0,0,in,0); view=CreateWindowA("nba2k20view","",WS_CHILD|WS_VISIBLE,0,0,w,h,top,0,in,0); layout(); if(full) fullscreen(true); return top; }
+}; inline Screen scr;

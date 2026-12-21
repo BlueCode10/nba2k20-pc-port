@@ -1,0 +1,15 @@
+out/
+deps/
+*.o
+*.res
+*.exe
+*.dll
+# game files never belong here
+*.apk
+*.obb
+*.so
+*.iff
+*.ROS
+*.CMG
+*.USR
+game/
