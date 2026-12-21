@@ -3,8 +3,8 @@
 2 RCDATA "icon256.png"
 1 24 "nba.manifest"
 1 VERSIONINFO
-FILEVERSION 0,1,1,0
-PRODUCTVERSION 0,1,1,0
+FILEVERSION 0,1,2,0
+PRODUCTVERSION 0,1,2,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -14,8 +14,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "NBA 2K20 Mobile PC port and launcher (personal test)"
       VALUE "ProductName", "NBA 2K20 Mobile PC port (unofficial, personal test)"
-      VALUE "FileVersion", "0.1.1.0"
-      VALUE "ProductVersion", "0.1.1.0"
+      VALUE "FileVersion", "0.1.2.0"
+      VALUE "ProductVersion", "0.1.2.0"
       VALUE "InternalName", "nba2k20"
       VALUE "OriginalFilename", "nba2k20.exe"
       VALUE "Comments", "Unofficial. Translates ARM64 code with the open-source dynarmic library. Contains no game files."

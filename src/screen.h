@@ -1,6 +1,7 @@
 // Picture size, window size and fullscreen. The game draws at W x H; Windows scales that to the window.
 #pragma once
 #include "files.h"
+#include <dwmapi.h>
 struct Screen{ int cap=0; /* most frames per second, 0 = no cap */ int W=1280,H=720; bool full=false; HWND top=0,view=0; WINDOWPLACEMENT place{sizeof(WINDOWPLACEMENT)};
   static constexpr int CAPS[4]={0,30,60,90}; void pickCap(int c){ for(int k:CAPS) if(k==c) cap=c; }
   static constexpr int N=6; static constexpr int S[N][2]={{960,540},{1280,720},{1600,900},{1920,1080},{2560,1440},{3840,2160}};
@@ -14,13 +15,17 @@ struct Screen{ int cap=0; /* most frames per second, 0 = no cap */ int W=1280,H=
   void layout(){ RECT r; GetClientRect(top,&r); int w=r.right,h=r.bottom; if(w<=0||h<=0||!view) return; int a=w,b=(int)((i64)w*H/W); if(b>h){b=h;a=(int)((i64)h*W/H);} MoveWindow(view,(w-a)/2,(h-b)/2,a,b,TRUE); }
   // mouse position in the window -> position in the game's picture
   void map(float&x,float&y){ RECT r; GetClientRect(view,&r); POINT p{0,0}; MapWindowPoints(view,top,&p,1); if(r.right>0&&r.bottom>0){ x=std::clamp((x-p.x)*W/r.right,0.f,W-1.f); y=std::clamp((y-p.y)*H/r.bottom,0.f,H-1.f); } }
-  void fullscreen(bool on){ full=on; if(on){ GetWindowPlacement(top,&place); MONITORINFO m{sizeof m}; GetMonitorInfoA(MonitorFromWindow(top,MONITOR_DEFAULTTONEAREST),&m); SetWindowLongA(top,GWL_STYLE,WS_POPUP|WS_VISIBLE|WS_CLIPCHILDREN); SetWindowPos(top,HWND_TOP,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,m.rcMonitor.bottom-m.rcMonitor.top,SWP_FRAMECHANGED); }
+  void fullscreen(bool on){ full=on; if(on){ GetWindowPlacement(top,&place); if(place.showCmd==SW_HIDE) place.showCmd=SW_SHOWNORMAL; /* started fullscreen: coming back shows a normal window */ MONITORINFO m{sizeof m}; GetMonitorInfoA(MonitorFromWindow(top,MONITOR_DEFAULTTONEAREST),&m); SetWindowLongA(top,GWL_STYLE,WS_POPUP|WS_VISIBLE|WS_CLIPCHILDREN); SetWindowPos(top,HWND_TOP,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,m.rcMonitor.bottom-m.rcMonitor.top,SWP_FRAMECHANGED); }
     else { SetWindowLongA(top,GWL_STYLE,ST|WS_VISIBLE); SetWindowPlacement(top,&place); SetWindowPos(top,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED); }
     layout(); }
   void toggle(){ fullscreen(!full); save(W,H); }
-  static LRESULT CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){ if(m==WM_NCHITTEST) return HTTRANSPARENT; if(m==WM_ERASEBKGND) return 1; return DefWindowProcA(h,m,w,l); }
+  static LRESULT CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){ if(m==WM_NCHITTEST) return HTTRANSPARENT; if(m==WM_ERASEBKGND){ /* black until the game draws, never the stale picture behind it */ RECT r; GetClientRect(h,&r); FillRect((HDC)w,&r,(HBRUSH)GetStockObject(BLACK_BRUSH)); return 1; } return DefWindowProcA(h,m,w,l); }
   HWND create(WNDPROC wp){ HINSTANCE in=GetModuleHandleA(0); WNDCLASSA k{}; k.lpfnWndProc=wp; k.hInstance=in; k.lpszClassName="nba2k20port"; k.hIcon=LoadIconA(in,MAKEINTRESOURCEA(1)); k.hCursor=LoadCursor(0,IDC_ARROW); k.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassA(&k); k.lpfnWndProc=viewProc; k.lpszClassName="nba2k20view"; k.hbrBackground=0; RegisterClassA(&k);
     // the window starts at the picture size, or the largest size of that shape that fits the desktop
     RECT wa; SystemParametersInfoA(SPI_GETWORKAREA,0,&wa,0); RECT e{0,0,0,0}; AdjustWindowRect(&e,ST,FALSE); int bw=e.right-e.left,bh=e.bottom-e.top,mw=wa.right-wa.left-bw,mh=wa.bottom-wa.top-bh,w=W,h=H; if(w>mw){w=mw;h=w*H/W;} if(h>mh){h=mh;w=h*W/H;}
-    top=CreateWindowA("nba2k20port","NBA 2K20",ST|WS_VISIBLE,wa.left+(wa.right-wa.left-w-bw)/2,wa.top+(wa.bottom-wa.top-h-bh)/2,w+bw,h+bh,0,0,in,0); view=CreateWindowA("nba2k20view","",WS_CHILD|WS_VISIBLE,0,0,w,h,top,0,in,0); layout(); if(full) fullscreen(true); return top; }
+    top=CreateWindowA("nba2k20port","NBA 2K20",ST,wa.left+(wa.right-wa.left-w-bw)/2,wa.top+(wa.bottom-wa.top-h-bh)/2,w+bw,h+bh,0,0,in,0); BOOL dark=TRUE; DwmSetWindowAttribute(top,20,&dark,sizeof dark); /* dark title bar */
+    // shown only after it has its final shape, so fullscreen never flashes the white window frame first. The picture area is made after
+    // that, at its final size: the game's drawing surface takes the size it has when it is made, and a smaller one showed as a white box.
+    // It is also kept hidden until the first finished picture (eglSwapBuffers).
+    if(full) fullscreen(true); RECT cr; GetClientRect(top,&cr); view=CreateWindowA("nba2k20view","",WS_CHILD,0,0,cr.right,cr.bottom,top,0,in,0); layout(); if(!full) ShowWindow(top,SW_SHOW); RedrawWindow(top,0,0,RDW_INVALIDATE|RDW_ERASE|RDW_UPDATENOW|RDW_FRAME); /* painted black now: the game loads before its message loop runs, and Windows shows a window that was never painted as white */ return top; }
 }; inline Screen scr;

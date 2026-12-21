@@ -1,7 +1,33 @@
-// Xbox controllers (XInput) -> the Android gamepad events the game already understands
+// Xbox controllers (XInput) and PlayStation controllers (DualShock 4 / DualSense, USB or Bluetooth, read directly) -> the Android gamepad events the game already understands
 #pragma once
 #include "libc.h"
 #include <xinput.h>
+#include <thread>
+#include <setupapi.h>
+#include <hidsdi.h>
+// PlayStation controllers: Windows gives them no XInput, so their own reports are read and turned into an Xbox pad (Cross=A, Circle=B, Square=X, Triangle=Y, L1/R1=LB/RB, L2/R2=triggers, Share/Create=Back, Options=Start)
+inline bool psParse(const unsigned char*r,int n,bool sense,XINPUT_GAMEPAD&g){ g={}; int o; if(n<10) return false;
+  if(r[0]==0x01) o=1; else if(r[0]==0x11&&!sense) o=3; else if(r[0]==0x31&&sense) o=2; else return false;
+  bool full=sense?(r[0]!=0x01||n>=40):true; /* DualSense over Bluetooth before setup sends the DualShock 4 layout */ int st=o, bt, b1, b2, l2, r2;
+  if(sense&&full){ if(n<o+10) return false; l2=r[o+4]; r2=r[o+5]; bt=r[o+7]; b1=r[o+8]; b2=r[o+9]; } else { if(n<o+9) return false; bt=r[o+4]; b1=r[o+5]; b2=r[o+6]; l2=r[o+7]; r2=r[o+8]; }
+  auto ax=[](int v,bool inv){ int x=inv?128-v:v-128; x=x*258; return (SHORT)std::clamp(x,-32768,32767); };
+  g.sThumbLX=ax(r[st],false); g.sThumbLY=ax(r[st+1],true); g.sThumbRX=ax(r[st+2],false); g.sThumbRY=ax(r[st+3],true);
+  static const WORD H[8]={XINPUT_GAMEPAD_DPAD_UP,XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_RIGHT,XINPUT_GAMEPAD_DPAD_RIGHT,XINPUT_GAMEPAD_DPAD_RIGHT|XINPUT_GAMEPAD_DPAD_DOWN,XINPUT_GAMEPAD_DPAD_DOWN,XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT,XINPUT_GAMEPAD_DPAD_LEFT,XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_UP};
+  WORD w=(bt&15)<8?H[bt&15]:0; if(bt&0x10) w|=XINPUT_GAMEPAD_X; if(bt&0x20) w|=XINPUT_GAMEPAD_A; if(bt&0x40) w|=XINPUT_GAMEPAD_B; if(bt&0x80) w|=XINPUT_GAMEPAD_Y;
+  if(b1&1) w|=XINPUT_GAMEPAD_LEFT_SHOULDER; if(b1&2) w|=XINPUT_GAMEPAD_RIGHT_SHOULDER; if(b1&0x10) w|=XINPUT_GAMEPAD_BACK; if(b1&0x20) w|=XINPUT_GAMEPAD_START; if(b1&0x40) w|=XINPUT_GAMEPAD_LEFT_THUMB; if(b1&0x80) w|=XINPUT_GAMEPAD_RIGHT_THUMB; (void)b2;
+  g.wButtons=w; g.bLeftTrigger=(BYTE)l2; g.bRightTrigger=(BYTE)r2; return true; }
+struct PsPad{ std::mutex mx; XINPUT_GAMEPAD st{}; std::atomic<bool> on{false}; std::atomic<HANDLE> h{INVALID_HANDLE_VALUE}; bool sense=false;
+  static int kind(USHORT v,USHORT p){ if(v!=0x054c) return 0; if(p==0x05c4||p==0x09cc||p==0x0ba0) return 1; if(p==0x0ce6||p==0x0df2) return 2; return 0; }
+  HANDLE find(){ GUID hg; HidD_GetHidGuid(&hg); HDEVINFO di=SetupDiGetClassDevsA(&hg,0,0,DIGCF_PRESENT|DIGCF_DEVICEINTERFACE); if(di==INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE; HANDLE got=INVALID_HANDLE_VALUE;
+    SP_DEVICE_INTERFACE_DATA id{sizeof id}; for(DWORD i=0;got==INVALID_HANDLE_VALUE&&SetupDiEnumDeviceInterfaces(di,0,&hg,i,&id);i++){ DWORD need=0; SetupDiGetDeviceInterfaceDetailA(di,&id,0,0,&need,0); if(!need) continue; std::vector<char> b(need); auto*d=(SP_DEVICE_INTERFACE_DETAIL_DATA_A*)b.data(); d->cbSize=sizeof *d; if(!SetupDiGetDeviceInterfaceDetailA(di,&id,d,need,0,0)) continue;
+      HANDLE f=CreateFileA(d->DevicePath,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,0,OPEN_EXISTING,0,0); if(f==INVALID_HANDLE_VALUE) f=CreateFileA(d->DevicePath,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,0,OPEN_EXISTING,0,0); if(f==INVALID_HANDLE_VALUE) continue;
+      HIDD_ATTRIBUTES a{sizeof a}; int k=HidD_GetAttributes(f,&a)?kind(a.VendorID,a.ProductID):0; if(k){ sense=k==2; got=f; { std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] PlayStation controller connected (%s)\n",now(),sense?"DualSense":"DualShock 4"); } } else CloseHandle(f); }
+    SetupDiDestroyDeviceInfoList(di); return got; }
+  void start(){ std::thread([this]{ unsigned char r[600]; for(;;){ HANDLE f=find(); if(f==INVALID_HANDLE_VALUE){ Sleep(2000); continue; } h=f; DWORD n;
+      while(ReadFile(f,r,sizeof r,&n,0)){ XINPUT_GAMEPAD g; if(psParse(r,(int)n,sense,g)){ std::lock_guard<std::mutex> l(mx); st=g; on=true; } }
+      on=false; h=INVALID_HANDLE_VALUE; CloseHandle(f); { std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] PlayStation controller disconnected\n",now()); } Sleep(500); } }).detach(); }
+  bool get(XINPUT_GAMEPAD&g){ if(!on) return false; std::lock_guard<std::mutex> l(mx); g=st; return true; }
+};
 // Keyboard: acts as the same controller. Every key can be changed on the launcher's CONTROLS page (settings.txt key_<id>=<virtual key>)
 struct KeyAct{ const char*id,*name,*pad; int def; };
 inline const KeyAct KEYACTS[]={
@@ -39,7 +65,11 @@ struct Pad{ std::atomic<double> r3{0}; /* when R3 was last pressed */ Keys keys;
     if((moved||pending||(t-active<2&&t-sent>.25))&&t-sent>=1/60.){ Ev e{2,2,0,0,0}; e.src=0x1000010; e.ax[0]=stick(g.sThumbLX,7849); e.ax[1]=-stick(g.sThumbLY,7849); e.ax[2]=stick(g.sThumbRX,8689); e.ax[3]=-stick(g.sThumbRY,8689); e.ax[4]=trig(g.bLeftTrigger); e.ax[5]=trig(g.bRightTrigger); WORD b=g.wButtons; e.ax[6]=(b&XINPUT_GAMEPAD_DPAD_RIGHT?1.f:0.f)-(b&XINPUT_GAMEPAD_DPAD_LEFT?1.f:0.f); e.ax[7]=(b&XINPUT_GAMEPAD_DPAD_DOWN?1.f:0.f)-(b&XINPUT_GAMEPAD_DPAD_UP?1.f:0.f); pushEv(e); sent=t; pending=false; } else if(moved) pending=true;
     last=g; }
   bool pending=false;
-  bool read(bool focused,XINPUT_GAMEPAD&g){ g={}; double t=now(); XINPUT_STATE s{}; if(slot<0){ if(t<nextLook) return false; nextLook=t+2; for(int i=0;i<4;i++) if(!XInputGetState(i,&s)){ slot=i; std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] controller connected (slot %d)\n",t,i+1); break; } if(slot<0) return false; }
+  PsPad ps; bool psStarted=false;
+  /* an Xbox pad and a PlayStation pad can both be used: buttons add up, the stick pushed further wins */
+  static void mix(XINPUT_GAMEPAD&g,const XINPUT_GAMEPAD&p){ g.wButtons|=p.wButtons; g.bLeftTrigger=std::max(g.bLeftTrigger,p.bLeftTrigger); g.bRightTrigger=std::max(g.bRightTrigger,p.bRightTrigger); auto m=[](SHORT&a,SHORT b){ if(std::abs((int)b)>std::abs((int)a)) a=b; }; m(g.sThumbLX,p.sThumbLX); m(g.sThumbLY,p.sThumbLY); m(g.sThumbRX,p.sThumbRX); m(g.sThumbRY,p.sThumbRY); }
+  bool read(bool focused,XINPUT_GAMEPAD&g){ if(!psStarted){ psStarted=true; if(!getenv("NO_PS_PAD")) ps.start(); } bool x=readX(focused,g); XINPUT_GAMEPAD p; if(ps.get(p)){ if(focused) mix(g,p); return true; } return x; }
+  bool readX(bool focused,XINPUT_GAMEPAD&g){ g={}; double t=now(); XINPUT_STATE s{}; if(slot<0){ if(t<nextLook) return false; nextLook=t+2; for(int i=0;i<4;i++) if(!XInputGetState(i,&s)){ slot=i; std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] controller connected (slot %d)\n",t,i+1); break; } if(slot<0) return false; }
     if(XInputGetState(slot,&s)){ { std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] controller disconnected\n",t); } slot=-1; return true; } if(focused) g=s.Gamepad; return true; }
   void poll(bool focused){ XINPUT_GAMEPAD g{}; bool have=test?(g=fake,true):read(focused,g); if(keys.used){ keys.merge(g); have=true; } { static bool lg=getenv("PAD_LOG")!=nullptr; static WORD lb=0; if(lg&&g.wButtons!=lb){ printf("[%6.2f] pad buttons %04x\n",now(),g.wButtons); lb=g.wButtons; } } if(have) apply(g); }
 }; inline Pad* pad;

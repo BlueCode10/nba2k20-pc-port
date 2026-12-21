@@ -12,5 +12,5 @@ clang++ -std=c++20 -O2 -mcx16 -Wno-deprecated-declarations -ffile-prefix-map="$(
 windres nba.rc -O coff -o "$R/out/nba.res"
 # the exe must not carry the builder's folder names
 if strings "$R/out/nba.o" | grep -qiE "users[/\\]${USERNAME:-$USER}"; then echo "a personal folder name got into the build - stopping"; exit 1; fi
-clang++ -static -mwindows -o "$OUT" "$R/out/nba.o" "$R/out/nba.res" $L -lws2_32 -lsynchronization -lwinmm -lxinput1_4 -lgdiplus -ldwmapi -lcomdlg32 -lshell32 -lole32 -lmfuuid -luuid -lgdi32 -luser32
+clang++ -static -mwindows -o "$OUT" "$R/out/nba.o" "$R/out/nba.res" $L -lws2_32 -lsynchronization -lwinmm -lxinput1_4 -lhid -lsetupapi -lgdiplus -ldwmapi -lcomdlg32 -lshell32 -lole32 -lmfuuid -luuid -lgdi32 -luser32
 echo "built $OUT"
