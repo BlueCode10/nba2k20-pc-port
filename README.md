@@ -42,7 +42,7 @@ RB has no key by default. Keys 1-4 are the D-pad. Esc, F11 and F1 keep their own
 
 ## Using it
 
-1. Download `nba2k20-pc-port-v0.1.0.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
+1. Download `nba2k20-pc-port-v0.1.1.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
 2. If you build `nba2k20.exe` yourself (below), put it next to that `angle` folder.
 3. Start `nba2k20.exe`. The launcher asks for the APK, the main OBB and the patch OBB (it only reads them), then press **PLAY**.
 
