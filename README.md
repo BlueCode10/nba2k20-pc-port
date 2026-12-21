@@ -76,4 +76,4 @@ LLVM=/c/tools/llvm-mingw ./build.sh                        # makes out/nba2k20.e
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). It covers this repository's code only, not the game.
+MIT, see [LICENSE](LICENSE). It covers this repository's code only: it grants no rights to NBA 2K20 or any other game files, which belong to their owners and are not included. `patches/dynarmic.patch` changes dynarmic, which keeps its own licence.
