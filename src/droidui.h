@@ -82,7 +82,7 @@ inline void measure(View* v,s32 ws,s32 hs){
     cw=std::ceil(w); ch=std::ceil(lineH(f,st,v->textSize)*std::max<size_t>(1,lines.size())); if(v->kind==K_CHECK) ch=std::max(ch,32*dhost.density); }
   else if(v->kind==K_IMAGE){ if(v->bitmap){ cw=(float)v->bitmap->w; ch=(float)v->bitmap->h; } else if(v->imgD&&v->imgD->bw){ cw=(float)v->imgD->bw; ch=(float)v->imgD->bh; } }
   else if(v->kind==K_PROGRESS||v->kind==K_SEEK){ ch=(v->kind==K_SEEK?32:4)*dhost.density; }
-  v->mw=resolve(std::max(cw+v->pad[0]+v->pad[2],v->minW),ws); v->mh=resolve(std::max(ch+v->pad[1]+v->pad[3],v->minH),hs);
+  v->mw=resolve(v->fixW>0?v->fixW:std::max(cw+v->pad[0]+v->pad[2],v->minW),ws); v->mh=resolve(v->fixH>0?v->fixH:std::max(ch+v->pad[1]+v->pad[3],v->minH),hs);
   if(v->kind==K_IMAGE&&(mode(ws)!=EX||mode(hs)!=EX)&&cw>0&&ch>0){ // keep the picture's shape like adjustViewBounds-free FIT_CENTER does for wrap sizes
     if(mode(ws)==EX&&mode(hs)!=EX&&lh(v)==-2) v->mh=resolve(v->mw*ch/cw,hs); else if(mode(hs)==EX&&mode(ws)!=EX&&lw(v)==-2) v->mw=resolve(v->mh*cw/ch,ws); } }
 
@@ -113,7 +113,13 @@ inline void path(G::GraphicsPath& p,float x,float y,float w,float h,const float*
   auto arc=[&](float ax,float ay,float rr,float start){ if(rr<0.5f){ float px=start==180?ax:start==270?ax:ax, py=ay; (void)px; (void)py; p.AddLine(ax+(start==270||start==0?rr*2:0),ay+(start==0||start==90?rr*2:0),ax+(start==270||start==0?rr*2:0),ay+(start==0||start==90?rr*2:0)); } else p.AddArc(ax,ay,rr*2,rr*2,start,90); };
   arc(x,y,r[0],180); arc(x+w-2*r[1],y,r[1],270); arc(x+w-2*r[2],y+h-2*r[2],r[2],0); arc(x,y+h-2*r[3],r[3],90); p.CloseFigure(); }
 inline bool customDraw(G::Graphics& g,Drawable* d,float x,float y,float w,float h,float alpha);
+inline int curState=0;                                         // state of the view being drawn: 1 selected, 2 pressed
+inline void vecPath(G::GraphicsPath& p,const std::string& d){ const char* c=d.c_str(); float x=0,y=0,sx=0,sy=0; char op=0; auto sk=[&]{ while(*c&&(isspace((u8)*c)||*c==',')) c++; }; auto num=[&]{ sk(); char* e; float v=strtof(c,&e); if(e==c) c=c+strlen(c); else c=e; return v; };
+  for(sk();*c;sk()){ if(isalpha((u8)*c)) op=*c++; if(!op) return; bool r=islower((u8)op); float bx=r?x:0,by=r?y:0; switch(toupper(op)){ case 'M': x=bx+num(); y=by+num(); sx=x; sy=y; p.StartFigure(); op=r?'l':'L'; break; case 'L':{ float a=bx+num(),b=by+num(); p.AddLine(x,y,a,b); x=a; y=b; break; } case 'H':{ float a=bx+num(); p.AddLine(x,y,a,y); x=a; break; } case 'V':{ float b=by+num(); p.AddLine(x,y,x,b); y=b; break; }
+      case 'Q':{ float q=bx+num(),w=by+num(),a=bx+num(),b=by+num(); p.AddBezier(x,y,x+2.f/3*(q-x),y+2.f/3*(w-y),a+2.f/3*(q-a),b+2.f/3*(w-b),a,b); x=a; y=b; break; } case 'C':{ float q=bx+num(),w=by+num(),e=bx+num(),f=by+num(),a=bx+num(),b=by+num(); p.AddBezier(x,y,q,w,e,f,a,b); x=a; y=b; break; } case 'Z': p.CloseFigure(); x=sx; y=sy; op=0; break; default: return; } } }
 inline void drawDrawable(G::Graphics& g,Drawable* d,float x,float y,float w,float h,float alpha){ if(!d||w<=0||h<=0) return;
+  if(d->type==4){ for(size_t i=0;i<d->layers.size();i++) if((d->states[i]&~curState)==0){ drawDrawable(g,d->layers[i],x,y,w,h,alpha); return; } return; }
+  if(d->type==5){ G::GraphicsState st=g.Save(); g.TranslateTransform(x,y); g.ScaleTransform(w/d->vw,h/d->vh); for(auto&q:d->paths){ G::GraphicsPath p; vecPath(p,q.d); if(q.fill>>24){ G::SolidBrush b(C(q.fill,alpha)); g.FillPath(&b,&p); } if(q.sw>0&&(q.stroke>>24)){ G::Pen pen(C(q.stroke,alpha),q.sw); g.DrawPath(&pen,&p); } } g.Restore(st); return; }
   if(d->k&&d->k->f&&customDraw(g,d,x,y,w,h,alpha)) return;
   if(d->type==2){ for(size_t i=0;i<d->layers.size();i++){ float lx=x,ly=y,lw2=w,lh2=h; if(i<d->lparams.size()){ auto&p=d->lparams[i]; lx+=p[3]; ly+=p[4]; lw2-=p[3]+p[5]; lh2-=p[4]+p[6]; int gr=p[2]<0?0x77:(int)p[2];
         if(p[0]>=0){ float nw=p[0]; lx+= (gr&7)==5?lw2-nw:(gr&7)==1?(lw2-nw)/2:(gr&7)==7?0:0; if((gr&7)!=7) lw2=nw; } if(p[1]>=0){ float nh=p[1]; ly+= (gr&0x70)==0x50?lh2-nh:(gr&0x70)==0x10?(lh2-nh)/2:0; if((gr&0x70)!=0x70) lh2=nh; } }
@@ -127,8 +133,8 @@ inline void drawDrawable(G::Graphics& g,Drawable* d,float x,float y,float w,floa
     std::vector<G::Color> gc; std::vector<G::REAL> pos; for(size_t i=0;i<cs.size();i++){ gc.push_back(C(cs[i],alpha)); pos.push_back((G::REAL)i/(cs.size()-1)); }
     G::LinearGradientBrush br(a,b,gc[0],gc.back()); br.SetInterpolationColors(gc.data(),pos.data(),(int)gc.size()); br.SetWrapMode(G::WrapModeTileFlipXY); g.FillPath(&br,&p); }
   else if(d->hasColor&&(d->color>>24)){ G::SolidBrush br(C(d->color,alpha)); g.FillPath(&br,&p); }
-  if(d->strokeW>0&&(d->strokeC>>24)){ G::Pen pen(C(d->strokeC,alpha),d->strokeW); g.DrawPath(&pen,&p); } }
-inline void drawText(G::Graphics& g,View* v,float alpha){ std::u16string t=shownText(v); u32 col=v->color; if(t.empty()&&!v->hint.empty()&&v->kind==K_EDIT){ t=v->hint; col=v->hintColor; } bool caret=v->kind==K_EDIT&&focusView==v&&((GetTickCount()/530)&1)==0;
+  if(d->strokeW>0&&(d->strokeC>>24)){ G::Pen pen(C(d->strokeC,alpha),d->strokeW); if(d->dashW>0&&d->dashGap>0){ G::REAL q[2]={d->dashW/d->strokeW,d->dashGap/d->strokeW}; pen.SetDashPattern(q,2); } g.DrawPath(&pen,&p); } }
+inline void drawText(G::Graphics& g,View* v,float alpha){ std::u16string t=shownText(v); u32 col=v->color; for(auto&q:v->colors) if((q.first&~curState)==0){ col=q.second; break; } if(t.empty()&&!v->hint.empty()&&v->kind==K_EDIT){ t=v->hint; col=v->hintColor; } bool caret=v->kind==K_EDIT&&focusView==v&&((GetTickCount()/530)&1)==0;
   if(t.empty()&&!caret) return; G::FontFamily* f=fam(v); int st=fstyle(v); float lhh=lineH(f,st,v->textSize);
   float L=v->pad[0]+(v->kind==K_CHECK?0:0),T=v->pad[1],W=v->w-v->pad[0]-v->pad[2],H=v->h-v->pad[1]-v->pad[3];
   std::vector<std::u16string> lines=wrap(v,t,W); float blockH=lhh*lines.size(); float y=T+vAlign(v->gravity,H-blockH);
@@ -157,6 +163,7 @@ inline void viewOnDraw(G::Graphics& g,View* v,float alpha);
 inline void draw(G::Graphics& g,View* v,float parentAlpha){ if(v->vis!=0) return; float a=parentAlpha*v->alpha; if(a<=0.003f) return;
   G::GraphicsState s=g.Save(); g.TranslateTransform(v->x+v->tx,v->y+v->ty); if(v->sx!=1||v->sy!=1){ g.TranslateTransform(v->w/2,v->h/2); g.ScaleTransform(v->sx,v->sy); g.TranslateTransform(-v->w/2,-v->h/2); }
   if(v->kind==K_EDIT&&!v->bg){ G::Pen p(C(focusView==v?0xFF26A69A:0x8AFFFFFF&(v->color|0xFF000000),a),(focusView==v?2:1)*dhost.density); g.DrawLine(&p,4*dhost.density,v->h-8*dhost.density,v->w-4*dhost.density,v->h-8*dhost.density); }
+  curState=(v->selected?1:0)|(v->pressed?2:0);
   drawDrawable(g,v->bg,0,0,v->w,v->h,a);
   if(v->pressed&&v->bg==nullptr&&(v->click)) { G::SolidBrush b(C(0x1F000000,a)); g.FillRectangle(&b,0.f,0.f,v->w,v->h); }
   if(v->kind==K_CHECK) drawCheck(g,v,a);
@@ -165,6 +172,7 @@ inline void draw(G::Graphics& g,View* v,float parentAlpha){ if(v->vis!=0) return
   else if(v->kind==K_PROGRESS||v->kind==K_SEEK){ float f=v->maxProgress>0?std::min(1.f,std::max(0.f,(float)v->progress/v->maxProgress)):0; float th=4*dhost.density, y=(v->h-th)/2; G::SolidBrush b1(C(0x40FFFFFF,a)), b2(C(0xFF26A69A,a)); g.FillRectangle(&b1,v->pad[0],y,v->w-v->pad[0]-v->pad[2],th); g.FillRectangle(&b2,v->pad[0],y,(v->w-v->pad[0]-v->pad[2])*f,th); }
   if(!v->kids.empty()){ G::Region keep; g.GetClip(&keep); g.IntersectClip(G::RectF(0,0,v->w,v->h)); g.TranslateTransform(-v->scrollX*(v->kind==K_HSCROLL),-v->scrollY*(v->kind==K_SCROLL||v->kind==K_LIST));
     for(size_t i=0;i<v->kids.size();i++) if(shownKid(v,i)) draw(g,v->kids[i],a); g.SetClip(&keep); }
+  if(v->fg) drawDrawable(g,v->fg,0,0,v->w,v->h,a);
   g.Restore(s); }
 
 
@@ -176,7 +184,7 @@ inline u32 pcolor(Obj* p){ return p&&p->extra&&p->extra->count("color")?(u32)asI
 inline float pwidth(Obj* p){ return p&&p->extra&&p->extra->count("sw")?asF((*p->extra)["sw"]):0; }
 inline int pstyle(Obj* p){ return p&&p->extra&&p->extra->count("style")?asI((*p->extra)["style"]):0; }
 inline void paintShape(G::GraphicsPath& path,Obj* paint){ if(!curG) return; int st=pstyle(paint); u32 c=pcolor(paint);
-  if(st!=1){ G::SolidBrush b(C(c,curAlpha)); curG->FillPath(&b,&path); } if(st!=0){ G::Pen pen(C(c,curAlpha),std::max(1.f,pwidth(paint))); curG->DrawPath(&pen,&path); } }
+  if(st!=1){ G::SolidBrush b(C(c,curAlpha)); curG->FillPath(&b,&path); } if(st!=0){ float pw=std::max(1.f,pwidth(paint)); G::Pen pen(C(c,curAlpha),pw); if(paint&&paint->extra&&paint->extra->count("dash")) if(Obj* e=(*paint->extra)["dash"].r) if(e->extra) if(auto x=dynamic_cast<Arr*>((*e->extra)["v"].r)) if(x->v.size()>=2){ std::vector<G::REAL> q; for(auto&f:x->v) q.push_back(std::max(0.05f,asF(f)/pw)); pen.SetDashPattern(q.data(),(int)q.size()); } curG->DrawPath(&pen,&path); } }
 inline float rf(Obj* r,const char* n){ if(!r||!r->extra) return 0; auto it=r->extra->find(n); if(it==r->extra->end()) return 0; return r->k->name=="Landroid/graphics/Rect;"?(float)asI(it->second):asF(it->second); }
 inline void installCanvas(VM& vm){
   dhost.textWidth=[](void* f,const std::u16string& s,float px){ return textWidth(f?(G::FontFamily*)f:defaultFamily(),0,px,s); };
@@ -256,12 +264,13 @@ inline Obj* canvasObj(){ static Obj* c=nullptr; if(!c) c=menuvm::vm->newObj("Lan
 inline Method* dexOverride(Klass* k,const std::string& key){ static std::map<std::pair<Klass*,std::string>,Method*> cache; auto ck=std::make_pair(k,key); auto it=cache.find(ck); if(it!=cache.end()) return it->second; Method* m=menuvm::vm->lookup(k,key); if(m&&(m->fn||!m->codeOff)) m=nullptr; return cache[ck]=m; }
 inline bool customDraw(G::Graphics& g,Drawable* d,float x,float y,float w,float h,float alpha){ Method* m=dexOverride(d->k,"draw(Landroid/graphics/Canvas;)V"); if(!m) return false; d->bl=x; d->bt=y; d->br=x+w; d->bb=y+h;
   G::Graphics* was=curG; float wa=curAlpha; curG=&g; curAlpha=alpha; size_t depth=canvasStack.size(); G::GraphicsState st=g.Save(); menuvm::guard([&]{ Args q; q.v={R(d),R(canvasObj())}; menuvm::vm->invoke(m,q); }); while(canvasStack.size()>depth) canvasStack.pop_back(); g.Restore(st); curG=was; curAlpha=wa; return true; }
-inline void viewOnDraw(G::Graphics& g,View* v,float alpha){ Method* m=dexOverride(v->k,"onDraw(Landroid/graphics/Canvas;)V"); if(!m) return;
+inline void viewOnDraw(G::Graphics& g,View* v,float alpha){ if(v->w!=v->lastW||v->h!=v->lastH){ if(Method* z=dexOverride(v->k,"onSizeChanged(IIII)V")) menuvm::guard([&]{ Args q; q.v={R(v),I((s32)v->w),I((s32)v->h),I((s32)std::max(0.f,v->lastW)),I((s32)std::max(0.f,v->lastH))}; menuvm::vm->invoke(z,q); }); v->lastW=v->w; v->lastH=v->h; }
+  Method* m=dexOverride(v->k,"onDraw(Landroid/graphics/Canvas;)V"); if(!m) return;
   G::Graphics* was=curG; float wa=curAlpha; curG=&g; curAlpha=alpha; size_t depth=canvasStack.size(); G::GraphicsState st=g.Save(); menuvm::guard([&]{ Args q; q.v={R(v),R(canvasObj())}; menuvm::vm->invoke(m,q); }); while(canvasStack.size()>depth) canvasStack.pop_back(); g.Restore(st); curG=was; curAlpha=wa; }
 // ---------------- dialogs (AlertDialog look) ----------------
 struct DlgBox{ float x,y,w,h, itemY, itemH, btnY; std::vector<std::pair<int,G::RectF>> btns; };
 inline float dlgScale(){ return dhost.density; }
-inline DlgBox dialogBox(Dialog* d,float W,float H){ float dn=dlgScale(); DlgBox b; b.w=std::min(W*0.9f,std::max(280*dn,std::min(W*0.6f,560*dn))); float hTitle=d->title.empty()?0:64*dn, hMsg=0;
+inline DlgBox dialogBox(Dialog* d,float W,float H){ float dn=dlgScale(); DlgBox b; b.w=std::min(W*0.9f,std::max(280*dn,std::min(W*0.65f,560*dn))); float hTitle=d->title.empty()?0:64*dn, hMsg=0;
   if(!d->message.empty()){ View tmp; tmp.textSize=16*dn; tmp.color=0x8A000000; hMsg=lineH(defaultFamily(),0,tmp.textSize)*wrap(&tmp,d->message,b.w-48*dn).size()+24*dn; }
   b.itemH=48*dn; float hItems=d->items.size()*b.itemH; float hContent=0; if(d->content){ measure(d->content,spec(EX,b.w),spec(AT,H*0.7f)); hContent=d->content->mh; }
   bool btns=!d->posText.empty()||!d->negText.empty()||!d->neuText.empty(); float hBtn=btns?52*dn:8*dn;
@@ -295,24 +304,32 @@ inline void toLocal(View* v,float& x,float& y){ std::vector<View*> chain; for(Vi
 inline void hitPath(View* v,float x,float y,std::vector<View*>& out){ if(v->vis!=0||!v->enabled&&false) return; float lx=x-v->x-v->tx, ly=y-v->y-v->ty; if(lx<0||ly<0||lx>=v->w||ly>=v->h) return; out.push_back(v);
   float cx=lx+v->scrollX*(v->kind==K_HSCROLL), cy=ly+v->scrollY*(v->kind==K_SCROLL||v->kind==K_LIST); for(size_t i=v->kids.size();i-->0;) if(shownKid(v,i)){ size_t before=out.size(); hitPath(v->kids[i],cx,cy,out); if(out.size()>before) return; } }
 inline Obj* motion(int action,View* v,float sx,float sy){ VM& vm=*menuvm::vm; Obj* e=vm.newObj("Landroid/view/MotionEvent;"); e->extra=new std::map<std::string,Val>; float lx=sx,ly=sy; if(v) toLocal(v,lx,ly); (*e->extra)["action"]=I(action); (*e->extra)["x"]=F(lx); (*e->extra)["y"]=F(ly); (*e->extra)["rx"]=F(sx); (*e->extra)["ry"]=F(sy); return e; }
-inline bool deliver(View* v,int action,float sx,float sy){ VM& vm=*menuvm::vm; Obj* e=motion(action,v,sx,sy); bool used=false;
-  if(v->touch){ used=asI(vm.callVirtual(v->touch,"onTouch","(Landroid/view/View;Landroid/view/MotionEvent;)Z",{R(v),R(e)}))!=0; if(used) return true; }
+inline bool byListener=false;                                  // the last event was taken by the view's own touch code
+inline bool deliverRaw(View* v,int action,float sx,float sy,float rx,float ry){ VM& vm=*menuvm::vm; Obj* e=motion(action,v,sx,sy); (*e->extra)["rx"]=F(rx); (*e->extra)["ry"]=F(ry); bool used=false; byListener=false;
+  if(v->touch){ used=asI(vm.callVirtual(v->touch,"onTouch","(Landroid/view/View;Landroid/view/MotionEvent;)Z",{R(v),R(e)}))!=0; if(used){ byListener=true; return true; } }
   if(!v->enabled) return v->clickable||v->click;
   return asI(vm.callVirtual(v,"onTouchEvent","(Landroid/view/MotionEvent;)Z",{R(e)}))!=0; }
-struct Touch{ View* target=nullptr; View* scroller=nullptr; float x0=0,y0=0,lastX=0,lastY=0,scroll0=0; bool dragging=false; int dlg=0; Dialog* d=nullptr; };
+inline bool deliver(View* v,int action,float sx,float sy){ return deliverRaw(v,action,sx,sy,sx,sy); }
+struct Touch{ View* row=nullptr; bool own=false,held=false; DWORD t0=0; View* target=nullptr; View* scroller=nullptr; float x0=0,y0=0,lastX=0,lastY=0,scroll0=0; bool dragging=false; int dlg=0; Dialog* d=nullptr; };
 inline Touch touch;
 inline View* scrollerFor(const std::vector<View*>& path){ for(size_t i=path.size();i-->0;) if(scrolls(path[i])) return path[i]; return nullptr; }
-inline void down(float x,float y){ touch=Touch(); touch.x0=touch.lastX=x; touch.y0=touch.lastY=y; Dialog* d=nullptr; for(Dialog* q:dialogs) if(q->showing) d=q;
-  if(d){ touch.d=d; DlgBox b=dialogBox(d,screen.W,screen.H); if(d->content&&x>=d->content->x&&y>=d->content->y&&x<d->content->x+d->content->w&&y<d->content->y+d->content->h){ std::vector<View*> path; hitPath(d->content,x,y,path); menuvm::guard([&]{ for(size_t i=path.size();i-->0;) if(deliver(path[i],0,x,y)){ touch.target=path[i]; break; } }); touch.scroller=scrollerFor(path); if(touch.scroller) touch.scroll0=touch.scroller->kind==K_HSCROLL?touch.scroller->scrollX:touch.scroller->scrollY; touch.dlg=2; return; }
+// the row of a list that was touched, unless something in it has its own click
+inline View* rowOf(const std::vector<View*>& path){ for(size_t i=0;i+1<path.size();i++) if(path[i]->kind==K_LIST&&(path[i]->itemClick||path[i]->itemLong)) return path[i+1]; return nullptr; }
+inline void rowEvent(View* row,bool isLong,bool& used){ View* list=row->parent; if(!list) return; Obj* pos=row->tags.count(-77)?row->tags[-77]:nullptr; s32 idx=pos?asI(((Box*)pos)->v):0; if(isLong){ if(list->itemLong) menuvm::guard([&]{ used=asI(menuvm::vm->callVirtual(list->itemLong,"onItemLongClick","(Landroid/widget/AdapterView;Landroid/view/View;IJ)Z",{R(list),R(row),I(idx),J(idx)}))!=0; }); } else if(list->itemClick){ used=true; menuvm::guard([&]{ menuvm::vm->callVirtual(list->itemClick,"onItemClick","(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",{R(list),R(row),I(idx),J(idx)}); }); } }
+inline void down(float x,float y){ touch=Touch(); touch.t0=GetTickCount(); touch.x0=touch.lastX=x; touch.y0=touch.lastY=y; Dialog* d=nullptr; for(Dialog* q:dialogs) if(q->showing) d=q;
+  if(d){ touch.d=d; DlgBox b=dialogBox(d,screen.W,screen.H); if(d->content&&x>=d->content->x&&y>=d->content->y&&x<d->content->x+d->content->w&&y<d->content->y+d->content->h){ std::vector<View*> path; hitPath(d->content,x,y,path); menuvm::guard([&]{ for(size_t i=path.size();i-->0;) if(deliver(path[i],0,x,y)){ touch.target=path[i]; touch.own=byListener; break; } }); touch.row=rowOf(path); touch.scroller=scrollerFor(path); if(touch.scroller) touch.scroll0=touch.scroller->kind==K_HSCROLL?touch.scroller->scrollX:touch.scroller->scrollY; touch.dlg=2; return; }
     touch.dlg=1; touch.scroll0=screen.dlgScroll; return; }
   std::vector<View*> path; if(screen.root) hitPath(screen.root,x,y,path);
-  menuvm::guard([&]{ for(size_t i=path.size();i-->0;) if(deliver(path[i],0,x,y)){ touch.target=path[i]; break; } });
+  menuvm::guard([&]{ for(size_t i=path.size();i-->0;) if(deliver(path[i],0,x,y)){ touch.target=path[i]; touch.own=byListener; break; } }); touch.row=rowOf(path);
   touch.scroller=scrollerFor(path); if(touch.scroller) touch.scroll0=touch.scroller->kind==K_HSCROLL?touch.scroller->scrollX:touch.scroller->scrollY; }
 inline void move(float x,float y){ float dx=x-touch.x0, dy=y-touch.y0; touch.lastX=x; touch.lastY=y; float slop=8*dhost.density;
   if(touch.dlg==1){ if(fabsf(dy)>slop) touch.dragging=true; if(touch.dragging){ screen.dlgScroll=std::max(0.f,touch.scroll0-dy); } return; }
   if(touch.scroller&&!touch.dragging&&(touch.scroller->kind==K_HSCROLL?fabsf(dx):fabsf(dy))>slop&&touch.target!=touch.scroller){ touch.dragging=true; if(touch.target){ View* t=touch.target; menuvm::guard([&]{ deliver(t,3,x,y); }); t->pressed=false; touch.target=nullptr; } }
   if(touch.dragging&&touch.scroller){ if(touch.scroller->kind==K_HSCROLL) touch.scroller->scrollX=std::max(0.f,touch.scroll0-dx); else touch.scroller->scrollY=std::max(0.f,touch.scroll0-dy); return; }
   if(touch.target){ View* t=touch.target; menuvm::guard([&]{ deliver(t,2,x,y); }); } }
+// held down for half a second without moving: Android's long press
+inline bool holding(){ return touch.target&&!touch.own&&!touch.held&&!touch.dragging&&touch.dlg!=1&&GetTickCount()-touch.t0>=500&&fabsf(touch.lastX-touch.x0)<8*dhost.density&&fabsf(touch.lastY-touch.y0)<8*dhost.density; }
+inline bool longPress(){ if(!holding()) return false; touch.held=true; View* t=touch.target; bool used=false; if(t->longClick) menuvm::guard([&]{ used=asI(menuvm::vm->callVirtual(t->longClick,"onLongClick","(Landroid/view/View;)Z",{R(t)}))!=0; }); else if(t->kind==K_LIST&&touch.row) rowEvent(touch.row,true,used); if(used){ t->pressed=false; touch.target=nullptr; touch.dragging=true; touch.scroller=nullptr; } return used; }
 inline void up(float x,float y){
   if(touch.dlg==1&&touch.d&&!touch.dragging){ Dialog* d=touch.d; DlgBox b=dialogBox(d,screen.W,screen.H); VM& vm=*menuvm::vm; auto dismiss=[&]{ d->showing=false; dialogs.erase(std::remove(dialogs.begin(),dialogs.end(),d),dialogs.end()); screen.dlgScroll=0; };
     if(x<b.x||y<b.y||x>b.x+b.w||y>b.y+b.h){ if(d->cancelable) dismiss(); touch=Touch(); return; }
@@ -323,6 +340,7 @@ inline void up(float x,float y){
     touch=Touch(); return; }
   if(touch.target&&!touch.dragging){ View* t=touch.target; menuvm::guard([&]{ deliver(t,1,x,y); });
     if(t->kind==K_EDIT||(t->parent&&false)) focusView=t; else if(focusView&&focusView!=t) focusView=nullptr;
+    if(t->kind==K_LIST&&touch.row){ bool used=false; rowEvent(touch.row,false,used); touch=Touch(); return; }
     // list rows
     for(View* p=t;p;p=p->parent) if(p->parent&&p->parent->kind==K_LIST&&p->parent->itemClick){ View* list=p->parent; Obj* pos=p->tags.count(-77)?p->tags[-77]:nullptr; s32 idx=pos?asI(((Box*)pos)->v):0; menuvm::guard([&]{ menuvm::vm->callVirtual(list->itemClick,"onItemClick","(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",{R(list),R(p),I(idx),J(idx)}); }); break; } }
   else if(!touch.target&&!touch.dragging){ std::vector<View*> path; if(screen.root) hitPath(screen.root,x,y,path); bool edit=false; for(View* v:path) if(v->kind==K_EDIT){ focusView=v; edit=true; } if(!edit) focusView=nullptr; }

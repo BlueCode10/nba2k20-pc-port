@@ -25,7 +25,7 @@ inline void setStatic(VM& v,const std::string& cls,const std::string& name,Val v
 inline void refreshBases(){ if(!vm||!bases) return; Bases b=bases(); const std::string S="Lpers/shengsheng/windowmod/set;"; Klass* k=vm->find(S); vm->initClass(k); auto&st=k->statics;
   st["lib_nba2k20_clean_opt"]=J((s64)b.lib); st["lib_nba2k20_clean_opt_cd"]=J((s64)(b.lib+38584320)); st["lib_nba2k20_clean_opt_bss"]=J((s64)(b.lib+46415872));
   st["lib_fmod"]=J((s64)b.fmod); st["lib_fmod_cd"]=J((s64)(b.fmod+1134592)); st["lib_fmod_bss"]=J((s64)(b.fmod+1208320));
-  st["libc_malloc_3211608"]=J((s64)b.malloc3211608); st["libc_malloc_FF4_3211608"]=J((s64)(b.malloc3211608?b.malloc3211608-4084:0)); st["libc_malloc"]=J((s64)b.malloc3211608); st["libc_malloc_15993"]=J(0); }
+  st["libc_malloc_3211608"]=J((s64)b.malloc3211608); st["libc_malloc_FF4_3211608"]=J((s64)(b.malloc3211608?b.malloc3211608-4084:0)); st["libc_malloc"]=J((s64)(b.malloc3211608?b.malloc3211608-4084:0)); /* the mod takes the start of the block here, not the marker inside it */ st["libc_malloc_15993"]=J(0); }
 
 inline void overrides(VM& v){
   auto O=[&](const std::string&k,Native fn){ v.overrides[k]=fn; };

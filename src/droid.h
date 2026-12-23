@@ -32,12 +32,13 @@ inline Host dhost;
 inline double nowMs(){ using namespace std::chrono; return duration<double,std::milli>(steady_clock::now().time_since_epoch()).count(); }
 
 // ---------------- objects ----------------
-struct Drawable: Obj{ std::vector<std::array<float,7>> lparams; float bl=0,bt=0,br=0,bb=0; int type=0; u32 color=0; bool hasColor=false; std::vector<u32> colors; int orient=0; float radius=0; std::vector<float> radii; float strokeW=0; u32 strokeC=0; int shape=0; std::vector<Drawable*> layers; void* bmp=nullptr; int bw=0,bh=0; };
+struct VecPath{ std::string d; u32 fill=0,stroke=0; float sw=0; };
+struct Drawable: Obj{ std::vector<int> states; /* type 4: one layer per state, 1 selected, 2 pressed */ std::vector<VecPath> paths; float iw=-1,ih=-1,vw=1,vh=1,dashW=0,dashGap=0; bool hasPad=false; float padr[4]={0,0,0,0}; std::vector<std::array<float,7>> lparams; float bl=0,bt=0,br=0,bb=0; int type=0; u32 color=0; bool hasColor=false; std::vector<u32> colors; int orient=0; float radius=0; std::vector<float> radii; float strokeW=0; u32 strokeC=0; int shape=0; std::vector<Drawable*> layers; void* bmp=nullptr; int bw=0,bh=0; };
 struct Bitmap: Obj{ void* img=nullptr; int w=0,h=0; };
 struct Typeface: Obj{ void* font=nullptr; int style=0; };
 struct Shader: Obj{ float x0=0,y0=0,x1=0,y1=0; std::vector<u32> colors; std::vector<float> pos; int tile=0; };
 enum Kind{ K_VIEW, K_LINEAR, K_FRAME, K_SCROLL, K_HSCROLL, K_TEXT, K_EDIT, K_BUTTON, K_CHECK, K_IMAGE, K_FLIPPER, K_PROGRESS, K_LIST, K_SEEK };
-struct View: Obj{ int kind=K_VIEW; View* parent=nullptr; std::vector<View*> kids; Obj* lp=nullptr; float pad[4]={0,0,0,0}; Drawable* bg=nullptr; int vis=0; float alpha=1,sx=1,sy=1,tx=0,ty=0;
+struct View: Obj{ bool selected=false; Drawable* fg=nullptr; std::vector<std::pair<int,u32>> colors; float fixW=0,fixH=0,lastW=-1,lastH=-1; Obj* itemLong=nullptr; int kind=K_VIEW; View* parent=nullptr; std::vector<View*> kids; Obj* lp=nullptr; float pad[4]={0,0,0,0}; Drawable* bg=nullptr; int vis=0; float alpha=1,sx=1,sy=1,tx=0,ty=0;
   Obj* click=nullptr,*longClick=nullptr,*touch=nullptr,*checkL=nullptr,*tag=nullptr; std::map<s32,Obj*> tags; s32 id=-1; int orient=0; int gravity=0x33; float weightSum=-1; float minW=0,minH=0;
   std::u16string text,hint; u32 color=0xDE000000, hintColor=0x61000000; float textSize=14*2.75f; bool single=false, caps=false; int maxLines=0; Typeface* face=nullptr; int faceStyle=0; Shader* shader=nullptr; float shR=0,shDx=0,shDy=0; u32 shC=0; float letter=0;
   Bitmap* bitmap=nullptr; Drawable* imgD=nullptr; int scaleType=3; bool checked=false; int shown=0; float scrollX=0,scrollY=0; int progress=0,maxProgress=100;
@@ -52,7 +53,7 @@ struct ListO: Obj{ std::vector<Obj*> v; };
 struct MapO: Obj{ std::vector<std::pair<Obj*,Obj*>> v; };
 struct Iter: Obj{ std::vector<Obj*> v; size_t i=0; };
 struct Entry: Obj{ Obj* key=nullptr; Obj* val=nullptr; };
-struct Anim: Obj{ View* target=nullptr; std::vector<std::pair<std::string,float>> props; std::vector<Obj*> parts; Obj* listener=nullptr; Obj* update=nullptr; std::vector<float> vals; };
+struct Anim: Obj{ View* target=nullptr; std::vector<std::pair<std::string,float>> props; std::vector<Obj*> parts; Obj* listener=nullptr; Obj* update=nullptr; std::vector<float> vals; double dur=300,delay=0; bool durSet=false,seq=false; int curve=0; float tension=2; };
 struct Task{ double at; Obj* runnable; };
 inline std::vector<Task> tasks; inline std::vector<Dialog*> dialogs; inline Obj* theContext=nullptr; inline View* focusView=nullptr;
 
