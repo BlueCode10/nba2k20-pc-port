@@ -1,0 +1,24 @@
+// The mod's score pop-up loads the scorer's picture on the drawing thread: the game stood still for about 0.1 s at every basket.
+// Here the pop-up gets the picture's size at once, a helper thread unpacks the picture, and it is put in place one or two frames later.
+#pragma once
+#include "libc.h"
+#include "png.h"
+#include <condition_variable>
+#include <deque>
+struct Portrait{ struct Job{ u32 tex=0; u64 no=0; std::string path; std::vector<u8> file,px; png::Head k; bool ok=false; double t0=0,t1=0; }; std::mutex m; std::condition_variable go; std::deque<Job> in,out; std::atomic<int> ready{0}; std::unordered_map<u32,u64> newest; u64 count=0; u64 base=0,original=0; bool started=false; void*(*gl)(const char*)=0;
+  static constexpr u32 AT=0x68eb58,TEX=0xa7d54c,W=0xa7d550,H=0xa7d554; template<class F> F g(const char*n){ return (F)gl(n); }
+  static DWORD WINAPI work(void*p){ auto&s=*(Portrait*)p; for(;;){ Job j; { std::unique_lock<std::mutex> l(s.m); s.go.wait(l,[&]{ return s.in.size(); }); j=std::move(s.in.front()); s.in.pop_front(); } j.ok=png::decode(j.file,j.k,j.px); j.file.clear(); j.t1=now(); { std::lock_guard<std::mutex> l(s.m); s.out.push_back(std::move(j)); } s.ready++; } }
+  struct Keep{ Portrait&s; int tex=0,buf=0,al=0,rl=0,sr=0,sp=0; void(*gi)(u32,int*); void(*ps)(u32,int); void(*bt)(u32,u32); void(*bb)(u32,u32); Keep(Portrait&p):s(p){ gi=s.g<decltype(gi)>("glGetIntegerv"); ps=s.g<decltype(ps)>("glPixelStorei"); bt=s.g<decltype(bt)>("glBindTexture"); bb=s.g<decltype(bb)>("glBindBuffer"); gi(0x8069,&tex); gi(0x88EF,&buf); gi(0xCF5,&al); gi(0xCF2,&rl); gi(0xCF3,&sr); gi(0xCF4,&sp); if(buf) bb(0x88EC,0); ps(0xCF5,4); ps(0xCF2,0); ps(0xCF3,0); ps(0xCF4,0); }
+    void put(u32 t,int w,int h,const void*d){ bt(0xDE1,t); s.g<void(*)(u32,int,int,int,int,int,u32,u32,const void*)>("glTexImage2D")(0xDE1,0,0x8058,w,h,0,0x1908,0x1401,d); }
+    void done(bool back){ if(back) bt(0xDE1,tex); if(buf) bb(0x88EC,buf); ps(0xCF5,al); ps(0xCF2,rl); ps(0xCF3,sr); ps(0xCF4,sp); } };
+  // in place of the mod's loader. False: leave this one to the mod
+  bool load(const char*path){ bool ro; std::string h=host(path,ro); FILE*f=fopen(h.c_str(),"rb"); if(!f) return false; u8 b[33]; Job j; bool ok=fread(b,1,33,f)==33&&png::head(b,33,j.k)&&(j.k.w>900||j.k.h>900); /* smaller ones are enlarged by the mod's own code */ if(ok){ _fseeki64(f,0,SEEK_END); i64 n=_ftelli64(f); ok=n>=57&&n<=(16<<20); if(ok){ j.file.resize(n); _fseeki64(f,0,SEEK_SET); ok=fread(j.file.data(),1,n,f)==(size_t)n; } } fclose(f); if(!ok) return false;
+    u32&t=*(u32*)(base+TEX); if(!t) g<void(*)(int,u32*)>("glGenTextures")(1,&t); Keep k(*this); static const u32 clear=0; k.put(t,1,1,&clear); /* nothing to see until it is ready, never the last scorer */ auto tp=g<void(*)(u32,u32,int)>("glTexParameteri"); tp(0xDE1,0x2801,0x2601); tp(0xDE1,0x2800,0x2601); tp(0xDE1,0x2802,0x812F); tp(0xDE1,0x2803,0x812F); k.done(false);
+    *(i32*)(base+W)=j.k.w; *(i32*)(base+H)=j.k.h; j.tex=t; j.no=++count; j.path=path; j.t0=now(); newest[t]=j.no; if(!started){ started=true; CreateThread(0,1<<20,work,this,0,0); } { std::lock_guard<std::mutex> l(m); in.push_back(std::move(j)); } go.notify_one(); return true; }
+  // once per frame on the drawing thread: at most one finished picture is handed to the graphics chip
+  void frame(){ if(!ready) return; Job j; { std::lock_guard<std::mutex> l(m); if(out.empty()) return; j=std::move(out.front()); out.pop_front(); } ready--; auto i=newest.find(j.tex); if(i==newest.end()||i->second!=j.no) return; newest.erase(i); if(!g<u8(*)(u32)>("glIsTexture")(j.tex)) return; double t=now(); if(j.ok){ Keep k(*this); k.put(j.tex,j.k.w,j.k.h,j.px.data()); k.done(true); }
+    std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] picture %s %dx%d: %s, unpacked in %.0f ms, shown after %.0f ms, handing over took %.1f ms\n",now(),j.path.substr(j.path.find_last_of('/')+1).c_str(),j.k.w,j.k.h,j.ok?"ok":"could not be read",(j.t1-j.t0)*1e3,(now()-j.t0)*1e3,(now()-t)*1e3); }
+  // puts the loader above in front of the mod's (only the version it was made for)
+  bool install(u64 b,void*(*get)(const char*)){ if(getenv("NO_FAST_PORTRAIT")) return false; u32*p=(u32*)(b+AT); if(p[0]!=0xD10243FF||p[1]!=0xA9037BFD||p[8]!=0x2A1F03E1) return false; base=b; gl=get; u32*q=(u32*)VirtualAlloc(0,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE); if(!q) return false; memcpy(q,p,16); q[4]=0x58000050; /*ldr x16,+8*/ q[5]=0xD61F0200; /*br x16*/ u64 on=(u64)(p+4); memcpy(q+6,&on,8); original=(u64)q;
+    u64 st=stub("score picture",[this](Cpu&c){ u64 path=c.x(0); if(load((const char*)path)) c.x(0,1); else { newest.erase(*(u32*)(base+TEX)); /* a big one still on its way must not land on this one */ c.x(0,(u32)c.call(original,{path})); } }); p[0]=0x58000050; p[1]=0xD61F0200; memcpy(p+2,&st,8); return true; }
+}; inline Portrait portrait;

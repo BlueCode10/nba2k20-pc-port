@@ -44,7 +44,7 @@ inline std::atomic<int> nextCpu{0}; inline std::mutex idMx; inline std::vector<i
 inline std::function<void(Cpu&,const std::string&)> onFault;
 inline std::mutex allMx; inline std::vector<Cpu*> allCpus; void flushCode(u64 a,u64 n);
 struct Cpu final: A::UserCallbacks{
-  std::unique_ptr<A::Jit> jit; u64 tp=0; u8* stack=0; size_t stackSize; int id; bool dead=false; std::unique_ptr<Cpu> nested; std::map<u32,u64> spec; u8 tls[4096]; i32 err=0; u64 tid=0; std::vector<u64> spent=std::vector<u64>(8192); Cpu* parent=0; std::vector<u64> count=std::vector<u64>(8192); volatile int in=-1; DWORD win=0; u64 role=0; std::vector<u64>* todo=0; size_t todoAt=0;
+  std::unique_ptr<A::Jit> jit; u64 tp=0; u8* stack=0; size_t stackSize; int id; bool dead=false; std::unique_ptr<Cpu> nested; std::map<u32,u64> spec; u8 tls[4096]; i32 err=0; u64 tid=0; std::vector<u64> spent=std::vector<u64>(8192); Cpu* parent=0; std::vector<u64> count=std::vector<u64>(8192); volatile int in=-1; DWORD win=0; bool sound=false; /* one of the threads that make the sound */ u64 role=0; std::vector<u64>* todo=0; size_t todoAt=0;
   Cpu(size_t ss=1<<20,size_t cache=48<<20):stackSize(ss){
     { std::lock_guard<std::mutex> g(idMx); if(freeIds.size()){id=freeIds.back();freeIds.pop_back();} else id=nextCpu++; }
     stack=(u8*)VirtualAlloc(0,ss,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE); memset(tls,0,sizeof tls); tp=(u64)tls+512; *(u64*)(tp+0x28)=0x1122334455667700;

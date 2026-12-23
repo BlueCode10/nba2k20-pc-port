@@ -1,0 +1,4 @@
+// Plays silence the way the game does and counts how much Windows took. usage: soundtest <core> <seconds> <mixing ms per piece>
+#include "audio.h"
+#include <thread>
+int main(int,char**v){ setvbuf(stdout,0,_IONBF,0); SetProcessAffinityMask(GetCurrentProcess(),1ull<<atoi(v[1])); double secs=atof(v[2]),mix=atof(v[3])/1e3; std::vector<char> z(2048); audio.init(2,24000,512,4); std::thread([&]{ double t0=now(),a=0; u64 b0=0; while(now()-t0<secs+2){ double m=now(); while(now()-m<mix) _mm_pause(); audio.write(z.data(),2048); if(!a&&now()-t0>2){ a=now(); b0=audio.blocks; } } double w=now()-a,want=w*24000/512; printf("RESULT %s: %.0f ms of sound missing in %.0f s, noticed %llu times\n",audio.direct?"new (WASAPI)":"old (waveOut)",(want-(audio.blocks-b0))*512/24.0,w,(unsigned long long)audio.gaps); fflush(stdout); ExitProcess(0); }).join(); }
