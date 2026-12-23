@@ -18,7 +18,7 @@ inline std::function<void(VM&)> extraInstall;
 inline int typeOf(VM&v,Obj* t){ if(!t||!t->extra) return 0; std::u16string n=v.toStr((*t->extra)["name"].r); static const char16_t* names[]={u"INT",u"FLOAT",u"DOUBLE",u"WORD",u"BYTE",u"QWORD",u"STRING"}; for(int i=0;i<7;i++) if(n==names[i]) return i; return 0; }
 inline int typeSize(int t){ return t==2||t==5?8:t==3?2:t==4?1:4; }
 inline bool readMem(u64 a,void* o,size_t n){ if(!dhost.memOk||!dhost.memOk(a,n,false)){ memset(o,0,n); return false; } memcpy(o,(void*)a,n); return true; }
-inline void writeValue(u64 a,int t,const std::string& s){ if(!dhost.memOk||!dhost.memOk(a,typeSize(t),true)){ printf("[menu] address not writable\n"); return; } char* e; switch(t){ case 1:{ float f=strtof(s.c_str(),&e); if(e!=s.c_str()) *(float*)a=f; break; } case 2:{ double d=strtod(s.c_str(),&e); if(e!=s.c_str()) *(double*)a=d; break; } case 3: *(s16*)a=(s16)strtol(s.c_str(),&e,10); break; case 4: *(s8*)a=(s8)strtol(s.c_str(),&e,10); break; case 5: *(s64*)a=strtoll(s.c_str(),&e,10); break; default:{ long long x=strtoll(s.c_str(),&e,10); if(e!=s.c_str()) *(s32*)a=(s32)x; } } }
+inline void writeValue(u64 a,int t,const std::string& s){ if(!dhost.memOk||!dhost.memOk(a,typeSize(t),true)){ printf("[menu] address not writable\n"); return; } if(getenv("MENU_SHOT")){ u64 L=bases?bases().lib:0; printf("[menu] write \"%s\" type %d at lib+%lld\n",s.c_str(),t,(long long)(a-L)); } char* e; switch(t){ case 1:{ float f=strtof(s.c_str(),&e); if(e!=s.c_str()) *(float*)a=f; break; } case 2:{ double d=strtod(s.c_str(),&e); if(e!=s.c_str()) *(double*)a=d; break; } case 3: *(s16*)a=(s16)strtol(s.c_str(),&e,10); break; case 4: *(s8*)a=(s8)strtol(s.c_str(),&e,10); break; case 5: *(s64*)a=strtoll(s.c_str(),&e,10); break; default:{ long long x=strtoll(s.c_str(),&e,10); if(e!=s.c_str()) *(s32*)a=(s32)x; } } }
 
 inline Klass* findByName(VM& v,const std::string& cls){ return v.find(cls); }
 inline void setStatic(VM& v,const std::string& cls,const std::string& name,Val val){ Klass* k=v.find(cls); v.initClass(k); k->statics[name]=val; }
@@ -33,6 +33,13 @@ inline void overrides(VM& v){
   auto lib=[](VM&,Args&)->Val{ return J(bases?(s64)bases().lib:0); };
   O(AE+"getLibAddr(Ljava/lang/String;)J",[](VM&v,Args&a)->Val{ std::u16string n=v.toStr(a.o(0)); Bases b=bases?bases():Bases(); return J((s64)(n.find(u"fmod")!=std::u16string::npos?b.fmod:b.lib)); }); (void)lib;
   O(AE+"writeAddr(Ljava/lang/String;JLpers/shengsheng/addrtools/AddrTools$dataTypes;)V",[](VM&v,Args&a)->Val{ writeValue((u64)a.l(1),typeOf(v,a.o(2)),U8(v.toStr(a.o(0)))); return Val(); });
+  // player names (the APK keeps these two in its own library): a UTF-16 text, and a pointer to it that may move to the game's free name space, marked with "**"
+  O(AT+"readUTF16(J)Ljava/lang/String;",[](VM&v,Args&a)->Val{ u64 p=(u64)a.l(0); if(!p) return Val(); std::u16string s; for(int i=0;i<256;i++){ u16 c; if(!readMem(p+i*2,&c,2)||!c) break; s+=(char16_t)c; } return R(v.str(s)); });
+  O("Lpers/shengsheng/windowmod/menu/PlayerWear;->editPlayerName(J[B)V",[](VM&,Args&a)->Val{ u64 at=(u64)a.l(0),p=0; Arr* x=(Arr*)a.o(1); if(!at||!x||!readMem(at,&p,8)||!p) return Val(); std::string b; for(auto&v:x->v) b+=(char)asI(v); size_t n=b.size();
+    u64 e=p; u16 c=1; for(int i=0;i<4096;i++){ if(!readMem(e,&c,2)) return Val(); e+=2; if(!c) break; } if(c) return Val();
+    if(p+n<=e){ if(dhost.memOk(p,n,true)) memcpy((void*)p,b.data(),n); else printf("[menu] the player's name is in read-only memory\n"); return Val(); }
+    for(u64 page=0,end=e+(64ull<<20);e<end;e+=2){ if((e>>12)!=page){ if(!dhost.memOk(e-2,4096+n+8,true)) break; page=e>>12; } const u16* q=(const u16*)e; if(q[0]==0x2a&&q[-1]==0&&q[1]==0x2a){ memcpy((void*)e,b.data(),n); if(dhost.memOk(at,8,true)) *(u64*)at=e; *(u32*)(e+n)=0x002a002a; if(getenv("MENU_SHOT")) printf("[menu] name moved to free space\n"); return Val(); } }
+    printf("[menu] no free space for a longer player name\n"); return Val(); });
   O(AE+"writeAllAddr(Ljava/lang/String;JLpers/shengsheng/addrtools/AddrTools$dataTypes;)V",[](VM&v,Args&a)->Val{ writeValue((u64)a.l(1),typeOf(v,a.o(2)),U8(v.toStr(a.o(0)))); return Val(); });
   O(AE+"freezeAddr(JLpers/shengsheng/addrtools/AddrTools$dataTypes;Ljava/lang/String;)V",[](VM&v,Args&a)->Val{ if(freeze) freeze((u64)a.l(0),typeOf(v,a.o(1)),U8(v.toStr(a.o(2)))); return Val(); });
   O(AE+"unfreezeAddr(J)V",[](VM&,Args&a)->Val{ if(unfreeze) unfreeze((u64)a.l(0)); return Val(); });
@@ -98,6 +105,12 @@ inline bool start(const std::function<bool(const std::string&,std::vector<u8>&)>
 
 // call a view's listener the way Android does after a tap; errors are logged, not fatal
 inline void guard(const std::function<void()>& fn){ if(!vm) return; vm->budget=50000000; refreshBases(); try{ fn(); } catch(JThrow& e){ vm->log("menu action stopped: "+vm->describe(e.ex)); } catch(std::exception& e){ vm->log(std::string("menu engine error: ")+e.what()); } }
+// test builds only (MENU_CLICKS "A"): presses every button on the page that is open, with 77 in the empty boxes, and writes down what fails
+inline void pressAll(){ if(!root) return; std::vector<View*> edits,btns; std::function<void(View*,float)> walk=[&](View* v,float x){ if(!v||v->vis!=0) return; x+=v->x; if(x>root->w*0.96f) return; if(x>root->w*0.33f){ if(v->kind==K_EDIT) edits.push_back(v); else if(v->click) btns.push_back(v); } if(v->kind==K_FLIPPER){ if(v->shown>=0&&v->shown<(int)v->kids.size()) walk(v->kids[v->shown],x); return; } for(auto k:v->kids) walk(k,x); }; walk(root,0);
+  for(auto e:edits) if(e->text.empty()) e->text=u"77"; printf("[menu] pressing %zu buttons, %zu boxes\n",btns.size(),edits.size());
+  std::function<std::string(View*)> label=[&](View* v)->std::string{ std::string s=U8(v->text); for(auto k:v->kids) s+=" "+label(k); return s; };
+  for(auto b:btns){ View* row=b->parent?b->parent:b; printf("[menu] press [%s] in [%s]\n",U8(b->text).c_str(),label(row).substr(0,90).c_str()); guard([&]{ vm->callVirtual(b->click,"onClick","(Landroid/view/View;)V",{R(b)}); });
+    for(size_t i=dialogs.size();i-->0;) if(dialogs[i]->showing){ Dialog* d=dialogs[i]; printf("[menu]  dialog: %zu choices, ok button %s\n",d->items.size(),U8(d->posText).c_str()); if(d->itemsL&&!d->items.empty()) guard([&]{ vm->callVirtual(d->itemsL,"onClick","(Landroid/content/DialogInterface;I)V",{R(d),I(0)}); }); d->showing=false; dialogs.erase(dialogs.begin()+i); } } }
 // the title typing effect the Android menu starts when its window finishes opening (MyDialogFragment reveal end)
 inline void startTitle(){ if(!vm) return; VM& v=*vm; guard([&]{ Val t=v.sfield("Lpers/shengsheng/windowmod/MainWindow;","顶部布局T"); View* tv=V(t.r); if(!tv||!tv->text.empty()) return;
   std::u16string s=u"MOD MENU EDITION BY RYOJIN2K"; Shader* sh=(Shader*)v.newObj("Landroid/graphics/LinearGradient;"); float w=dhost.textWidth?dhost.textWidth(tv->face?tv->face->font:nullptr,s,tv->textSize):tv->textSize*s.size()*0.6f;

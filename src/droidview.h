@@ -382,7 +382,7 @@ inline void installViews(VM& vm){
   N("Landroid/app/AlertDialog;","setMessage(Ljava/lang/CharSequence;)V",[Dg](VM&vm,Args&a)->Val{ Dg(a.o(0))->message=vm.toStr(a.o(1)); return Val(); });
   N(DL,"setCancelable(Z)V",[Dg](VM&,Args&a)->Val{ Dg(a.o(0))->cancelable=a.z(1); return Val(); });
   for(auto d:{"setCanceledOnTouchOutside(Z)V","onCreate(Landroid/os/Bundle;)V","requestWindowFeature(I)Z","setOnDismissListener(Landroid/content/DialogInterface$OnDismissListener;)V","setOnShowListener(Landroid/content/DialogInterface$OnShowListener;)V","setOnCancelListener(Landroid/content/DialogInterface$OnCancelListener;)V"}) N(DL,d,NOP);
-  N("Landroid/app/AlertDialog;","getButton(I)Landroid/widget/Button;",[](VM&vm,Args&)->Val{ Obj* b=vm.alloc(vm.find("Landroid/widget/Button;")); return R(b); });
+  N("Landroid/app/AlertDialog;","getButton(I)Landroid/widget/Button;",[Dg](VM&vm,Args&a)->Val{ Dialog* d=Dg(a.o(0)); int i=-1-a.i(1); if(i<0||i>2) return Val(); if(!d->btn[i]) d->btn[i]=V(vm.alloc(vm.find("Landroid/widget/Button;"))); return R(d->btn[i]); });
   N(DL,"getWindow()Landroid/view/Window;",[](VM&vm,Args&)->Val{ return R(vm.newObj("Landroid/view/Window;")); });
   N(DL,"getContext()Landroid/content/Context;",[](VM&,Args&)->Val{ return R(theContext); });
   // ---- window (MyDialogFragment.window) ----

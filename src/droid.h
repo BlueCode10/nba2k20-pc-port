@@ -25,6 +25,7 @@ struct Host{
   std::function<float(void*,float)> lineHeight;
   std::string prefsDir;                                                    // where SharedPreferences are kept
   float density=2.75f; int screenW=2200, screenH=1080;                      // the phone the menu thinks it runs on
+  std::wstring storage;                                                    // folder that stands for the phone's /storage/emulated/0
   std::function<bool(u64,size_t,bool)> memOk;                              // address readable / writable
 };
 inline Host dhost;
@@ -41,7 +42,7 @@ struct View: Obj{ int kind=K_VIEW; View* parent=nullptr; std::vector<View*> kids
   std::u16string text,hint; u32 color=0xDE000000, hintColor=0x61000000; float textSize=14*2.75f; bool single=false, caps=false; int maxLines=0; Typeface* face=nullptr; int faceStyle=0; Shader* shader=nullptr; float shR=0,shDx=0,shDy=0; u32 shC=0; float letter=0;
   Bitmap* bitmap=nullptr; Drawable* imgD=nullptr; int scaleType=3; bool checked=false; int shown=0; float scrollX=0,scrollY=0; int progress=0,maxProgress=100;
   float mw=0,mh=0,x=0,y=0,w=0,h=0; bool pressed=false, focused=false, clickable=false, enabled=true; Obj* adapter=nullptr; Obj* itemClick=nullptr; };
-struct Dialog: Obj{ std::u16string title, message; std::vector<std::u16string> items; std::vector<bool> checks; Obj* itemsL=nullptr; Obj* multiL=nullptr; std::u16string posText,negText,neuText; Obj* posL=nullptr,*negL=nullptr,*neuL=nullptr; View* content=nullptr; bool cancelable=true, showing=false; Obj* boolArr=nullptr; };
+struct Dialog: Obj{ std::u16string title, message; std::vector<std::u16string> items; std::vector<bool> checks; Obj* itemsL=nullptr; Obj* multiL=nullptr; std::u16string posText,negText,neuText; Obj* posL=nullptr,*negL=nullptr,*neuL=nullptr; View* content=nullptr; bool cancelable=true, showing=false; Obj* boolArr=nullptr; View* btn[3]={}; /* the OK, Cancel and Neutral buttons, once the menu has asked for them */ };
 struct Prefs: Obj{ std::string name; std::map<std::string,std::pair<char,std::u16string>> v; void save(); void load(); };
 struct Stream: Obj{ std::vector<u8> d; size_t pos=0; };
 struct Lines: Obj{ Stream* s=nullptr; };
@@ -60,7 +61,17 @@ inline View* V(Obj*o){ return dynamic_cast<View*>(o); }
 inline Val& lpf(VM&vm,Obj*lp,const char*n){ if(!lp->extra) lp->extra=new std::map<std::string,Val>; (void)vm; return (*lp->extra)[n]; }
 inline Obj* newLP(VM&vm,const char*cls,int w,int h){ Obj* o=vm.newObj(cls); lpf(vm,o,"width")=I(w); lpf(vm,o,"height")=I(h); lpf(vm,o,"gravity")=I(-1); return o; }
 inline void post(Obj* r,double delay){ tasks.push_back({nowMs()+delay,r}); }
-inline void runTasks(VM&vm){ double t=nowMs(); for(size_t i=0;i<tasks.size();){ if(tasks[i].at<=t){ Obj* r=tasks[i].runnable; tasks.erase(tasks.begin()+i); try{ vm.budget=20000000; if(dynamic_cast<Anim*>(r)) continue; vm.callVirtual(r,"run","()V",{}); } catch(JThrow&e){ vm.log("task: "+vm.describe(e.ex)); } } else i++; } }
+// The menu's own threads (new Thread(..).start()). Some of them loop for as long as a switch is on: write, sleep 20 ms, again. Each one gets its own stack and stops at
+// Thread.sleep until its time is up, so the loop goes on for as long as it should while the game keeps running. All of them run on the thread that calls runTasks.
+struct Co{ VM* vm=nullptr; Obj* run=nullptr; void* stack=nullptr; double wake=0; bool done=false; };
+inline std::vector<Co*> threads; inline Co* curCo=nullptr; inline void* mainStack=nullptr;
+inline void startThread(VM&vm,Obj* r){ Co* c=new Co; c->vm=&vm; c->run=r; threads.push_back(c); }
+inline void WINAPI coMain(void* p){ Co* c=(Co*)p; try{ c->vm->callVirtual(c->run,"run","()V",{}); } catch(JThrow&e){ c->vm->log("thread: "+c->vm->describe(e.ex)); } catch(std::exception&e){ c->vm->log(std::string("thread: ")+e.what()); } c->done=true; SwitchToFiber(mainStack); }
+inline void coSleep(double ms){ if(!curCo) return; curCo->wake=nowMs()+ms; SwitchToFiber(mainStack); }
+inline void runThreads(VM&vm){ if(curCo||threads.empty()) return; if(!mainStack){ mainStack=IsThreadAFiber()?GetCurrentFiber():ConvertThreadToFiberEx(nullptr,FIBER_FLAG_FLOAT_SWITCH); if(!mainStack){ vm.warn("menu threads are not available"); return; } } double t=nowMs(); size_t n=threads.size();
+  for(size_t i=0;i<n;i++){ Co* c=threads[i]; if(c->wake>t) continue; if(!c->stack) c->stack=CreateFiberEx(65536,4<<20,FIBER_FLAG_FLOAT_SWITCH,coMain,c); if(!c->stack){ c->done=true; continue; } long long b=vm.budget; Val was=vm.ret; vm.budget=20000000; curCo=c; SwitchToFiber(c->stack); curCo=nullptr; vm.budget=b; vm.ret=was; }
+  for(size_t i=threads.size();i-->0;) if(threads[i]->done){ if(threads[i]->stack) DeleteFiber(threads[i]->stack); delete threads[i]; threads.erase(threads.begin()+i); } }
+inline void runTasks(VM&vm){ runThreads(vm); double t=nowMs(); for(size_t i=0;i<tasks.size();){ if(tasks[i].at<=t){ Obj* r=tasks[i].runnable; tasks.erase(tasks.begin()+i); try{ vm.budget=20000000; if(dynamic_cast<Anim*>(r)) continue; vm.callVirtual(r,"run","()V",{}); } catch(JThrow&e){ vm.log("task: "+vm.describe(e.ex)); } } else i++; } }
 inline Obj* boxI(VM&vm,s32 v){ Box*b=new Box; b->k=vm.find("Ljava/lang/Integer;"); b->v=I(v); return b; }
 inline Obj* box(VM&vm,const char*cls,Val v){ Box*b=new Box; b->k=vm.find(cls); b->v=v; return b; }
 
@@ -142,6 +153,10 @@ inline void install(VM& vm){
   N("Ljava/lang/Object;","getClass()Ljava/lang/Class;",[](VM&vm,Args&a)->Val{ Obj* c=vm.newObj("Ljava/lang/Class;"); c->extra=new std::map<std::string,Val>; (*c->extra)["name"]=R(vm.str(a.o(0)->k->name)); return R(c); });
   N("Ljava/lang/Object;","clone()Ljava/lang/Object;",[](VM&vm,Args&a)->Val{ if(auto x=dynamic_cast<Arr*>(a.o(0))){ Arr* y=vm.arr(x->type,x->v.size()); y->v=x->v; return R(y); } return R(a.o(0)); });
   N("Ljava/lang/Object;","wait()V",[](VM&,Args&)->Val{ return Val(); }); N("Ljava/lang/Object;","notify()V",[](VM&,Args&)->Val{ return Val(); }); N("Ljava/lang/Object;","notifyAll()V",[](VM&,Args&)->Val{ return Val(); });
+  { auto name=[](VM&vm,Obj* c)->std::string{ return c&&c->extra&&c->extra->count("name")?U8(vm.toStr((*c->extra)["name"].r)):"Ljava/lang/Object;"; };
+    static std::function<Arr*(VM&,const std::string&,const std::vector<Val>&,size_t)> mk; mk=[](VM&vm,const std::string&el,const std::vector<Val>&dim,size_t i)->Arr*{ s32 n=asI(dim[i]); if(n<0) vm.raise("Ljava/lang/NegativeArraySizeException;",std::to_string(n)); Arr* x=vm.arr(std::string(dim.size()-i,'[')+el,n); if(i+1<dim.size()) for(auto&v:x->v) v=R(mk(vm,el,dim,i+1)); return x; };
+    N("Ljava/lang/reflect/Array;","newInstance(Ljava/lang/Class;I)Ljava/lang/Object;",[name](VM&vm,Args&a)->Val{ return R(mk(vm,name(vm,a.o(0)),{a.v[1]},0)); });
+    N("Ljava/lang/reflect/Array;","newInstance(Ljava/lang/Class;[I)Ljava/lang/Object;",[name](VM&vm,Args&a)->Val{ Arr* d=(Arr*)a.o(1); if(!d||d->v.empty()) vm.raise("Ljava/lang/IllegalArgumentException;","no sizes"); return R(mk(vm,name(vm,a.o(0)),d->v,0)); }); }
   N("Ljava/lang/Class;","getName()Ljava/lang/String;",[](VM&vm,Args&a)->Val{ std::string n=a.o(0)->extra?U8(vm.toStr((*a.o(0)->extra)["name"].r)):"Object"; if(n.size()>2&&n[0]=='L') n=n.substr(1,n.size()-2); for(auto&c:n) if(c=='/') c='.'; return R(vm.str(n)); });
   N("Ljava/lang/Class;","getSimpleName()Ljava/lang/String;",[](VM&vm,Args&a)->Val{ std::string n=a.o(0)->extra?U8(vm.toStr((*a.o(0)->extra)["name"].r)):"Object"; size_t p=n.find_last_of("/$"); n=n.substr(p==std::string::npos?0:p+1); if(!n.empty()&&n.back()==';') n.pop_back(); return R(vm.str(n)); });
   // Throwable
@@ -195,7 +210,8 @@ inline void install(VM& vm){
   N(SJ,"toUpperCase()Ljava/lang/String;",[str](VM&vm,Args&a)->Val{ auto s=str(a.o(0)); for(auto&c:s) c=(char16_t)towupper(c); return R(vm.str(s)); });
   N(SJ,"toCharArray()[C",[str](VM&vm,Args&a)->Val{ auto&s=str(a.o(0)); Arr* x=vm.arr("[C",s.size()); for(size_t i=0;i<s.size();i++) x->v[i]=I(s[i]); return R(x); });
   auto bytes=[str](VM&vm,Args&a)->Val{ std::string b=U8(str(a.o(0))); Arr* x=vm.arr("[B",b.size()); for(size_t i=0;i<b.size();i++) x->v[i]=I((s8)b[i]); return R(x); };
-  N(SJ,"getBytes()[B",bytes); N(SJ,"getBytes(Ljava/lang/String;)[B",bytes); N(SJ,"getBytes(Ljava/nio/charset/Charset;)[B",bytes);
+  N(SJ,"getBytes()[B",bytes);
+  N(SJ,"getBytes(Ljava/lang/String;)[B",[str,bytes](VM&vm,Args&a)->Val{ std::string cs=U8(vm.toStr(a.o(1))); for(auto&c:cs) c=(char)tolower(c); if(cs!="utf-16le") return bytes(vm,a); auto&s=str(a.o(0)); Arr* x=vm.arr("[B",s.size()*2); for(size_t i=0;i<s.size();i++){ x->v[i*2]=I((s8)(s[i]&255)); x->v[i*2+1]=I((s8)(s[i]>>8)); } return R(x); }); N(SJ,"getBytes(Ljava/nio/charset/Charset;)[B",bytes);
   N(SJ,"concat(Ljava/lang/String;)Ljava/lang/String;",[str](VM&vm,Args&a)->Val{ return R(vm.str(str(a.o(0))+str(a.o(1)))); });
   N(SJ,"compareTo(Ljava/lang/String;)I",[str](VM&,Args&a)->Val{ auto&x=str(a.o(0)); auto&y=str(a.o(1)); return I(x<y?-1:x>y?1:0); });
   N(SJ,"matches(Ljava/lang/String;)Z",[str](VM&vm,Args&a)->Val{ auto re=str(a.o(1)); auto s=str(a.o(0)); if(re==u"\\d+"||re==u"[0-9]+"){ if(s.empty()) return Z(false); for(char16_t c:s) if(c<'0'||c>'9') return Z(false); return Z(true); } if(re==u"-?\\d+"){ size_t i=(!s.empty()&&s[0]=='-')?1:0; if(i>=s.size()) return Z(false); for(;i<s.size();i++) if(s[i]<'0'||s[i]>'9') return Z(false); return Z(true); } vm.warn("String.matches pattern not supported: "+U8(re)); return Z(false); });
@@ -279,9 +295,9 @@ inline void install(VM& vm){
   for(auto d:{"println(Ljava/lang/String;)V","println(Ljava/lang/Object;)V","print(Ljava/lang/String;)V"}) N("Ljava/io/PrintStream;",d,[](VM&,Args&)->Val{ return Val(); });
   N("Ljava/lang/Thread;","<init>()V",[](VM&,Args&)->Val{ return Val(); });
   N("Ljava/lang/Thread;","<init>(Ljava/lang/Runnable;)V",[](VM&vm,Args&a)->Val{ if(!a.o(0)->extra) a.o(0)->extra=new std::map<std::string,Val>; (*a.o(0)->extra)["target"]=R(a.o(1)); (void)vm; return Val(); });
-  N("Ljava/lang/Thread;","start()V",[](VM&,Args&a)->Val{ Obj* t=a.o(0); Obj* r=t->extra&&t->extra->count("target")?(*t->extra)["target"].r:t; post(r,0); return Val(); });
+  N("Ljava/lang/Thread;","start()V",[](VM&vm,Args&a)->Val{ Obj* t=a.o(0); Obj* r=t->extra&&t->extra->count("target")?(*t->extra)["target"].r:t; startThread(vm,r); return Val(); });
   N("Ljava/lang/Thread;","run()V",[](VM&vm,Args&a)->Val{ Obj* t=a.o(0); if(t->extra&&t->extra->count("target")) vm.callVirtual((*t->extra)["target"].r,"run","()V",{}); return Val(); });
-  N("Ljava/lang/Thread;","sleep(J)V",[](VM&,Args&)->Val{ return Val(); });
+  N("Ljava/lang/Thread;","sleep(J)V",[](VM&,Args&a)->Val{ coSleep((double)a.l(0)); return Val(); });
   N("Ljava/lang/Thread;","interrupt()V",[](VM&,Args&)->Val{ return Val(); }); N("Ljava/lang/Thread;","isInterrupted()Z",[](VM&,Args&)->Val{ return Z(false); }); N("Ljava/lang/Thread;","interrupted()Z",[](VM&,Args&)->Val{ return Z(false); });
   N("Ljava/lang/Thread;","setDaemon(Z)V",[](VM&,Args&)->Val{ return Val(); }); N("Ljava/lang/Thread;","setPriority(I)V",[](VM&,Args&)->Val{ return Val(); }); N("Ljava/lang/Thread;","join()V",[](VM&,Args&)->Val{ return Val(); });
   N("Ljava/lang/Thread;","currentThread()Ljava/lang/Thread;",[](VM&vm,Args&)->Val{ static Obj* t=vm.newObj("Ljava/lang/Thread;"); return R(t); });
@@ -417,6 +433,20 @@ inline void install(VM& vm){
   N("Ljava/io/File;","listFiles()[Ljava/io/File;",[](VM&,Args&)->Val{ return Val(); }); N("Ljava/io/File;","length()J",[](VM&,Args&)->Val{ return J(0); });
   N("Ljava/io/File;","getName()Ljava/lang/String;",[](VM&vm,Args&)->Val{ return R(vm.str("")); }); N("Ljava/io/File;","getAbsolutePath()Ljava/lang/String;",[](VM&vm,Args&)->Val{ return R(vm.str("")); }); N("Ljava/io/File;","getPath()Ljava/lang/String;",[](VM&vm,Args&)->Val{ return R(vm.str("")); });
   for(auto c:{"Ljava/io/FileInputStream;","Ljava/io/FileOutputStream;","Ljava/io/FileReader;","Ljava/io/FileWriter;"}) for(auto d:{"<init>(Ljava/lang/String;)V","<init>(Ljava/io/File;)V","<init>(Ljava/io/File;Z)V","<init>(Ljava/lang/String;Z)V"}) N(c,d,[](VM&vm,Args&)->Val{ vm.raise("Ljava/io/FileNotFoundException;","files are not available in the PC menu"); });
+  // the face page's "keep" button writes its script into this one folder of the phone's storage; no other path can be opened from the menu
+  { const std::u16string SD=u"/storage/emulated/0/", KD=U16("/storage/emulated/0/NBA2K20\xE2\x9E\xA2Xue Wangjia\xE2\x81\xB7\xC2\xB9\xE2\x81\xB7/Create face pinching script function");
+    auto pathOf=[](Obj* o)->std::u16string{ if(o&&o->extra&&o->extra->count("path")) return ((Str*)(*o->extra)["path"].r)->s; return u""; };
+    auto setPath=[KD](VM&vm,Obj* o,const std::u16string&p){ if(p.rfind(KD,0)!=0) return; if(!o->extra) o->extra=new std::map<std::string,Val>; (*o->extra)["path"]=R(vm.str(p)); };
+    auto hostOf=[SD,KD](const std::u16string&p)->std::wstring{ if(dhost.storage.empty()||p.rfind(KD,0)!=0) return L""; std::u16string n=p.size()>KD.size()?p.substr(KD.size()+1):u""; if(n.find_first_of(u"\\/:*?\"<>|")!=std::u16string::npos||n==u"."||n==u"..") return L""; std::u16string r=p.substr(SD.size()); return dhost.storage+L"/"+std::wstring(r.begin(),r.end()); };
+    const std::string FC="Ljava/io/File;", FO="Ljava/io/FileOutputStream;";
+    N(FC,"<init>(Ljava/lang/String;)V",[setPath](VM&vm,Args&a)->Val{ if(a.o(1)) setPath(vm,a.o(0),vm.toStr(a.o(1))); return Val(); });
+    N(FC,"<init>(Ljava/io/File;Ljava/lang/String;)V",[setPath,pathOf](VM&vm,Args&a)->Val{ std::u16string p=pathOf(a.o(1)); if(!p.empty()&&a.o(2)) setPath(vm,a.o(0),p+u"/"+vm.toStr(a.o(2))); return Val(); });
+    N(FC,"exists()Z",[pathOf,hostOf](VM&,Args&a)->Val{ std::wstring h=hostOf(pathOf(a.o(0))); return Z(!h.empty()&&GetFileAttributesW(h.c_str())!=INVALID_FILE_ATTRIBUTES); });
+    N(FC,"mkdirs()Z",[pathOf,hostOf](VM&,Args&a)->Val{ std::wstring h=hostOf(pathOf(a.o(0))); if(h.empty()) return Z(false); for(size_t i=dhost.storage.size()+1;i<=h.size();i++) if(i==h.size()||h[i]=='/') CreateDirectoryW(h.substr(0,i).c_str(),0); return Z(GetFileAttributesW(h.c_str())!=INVALID_FILE_ATTRIBUTES); });
+    N(FC,"getAbsolutePath()Ljava/lang/String;",[pathOf](VM&vm,Args&a)->Val{ return R(vm.str(pathOf(a.o(0)))); });
+    N(FO,"<init>(Ljava/io/File;)V",[pathOf,hostOf](VM&vm,Args&a)->Val{ std::wstring h=hostOf(pathOf(a.o(1))); FILE* f=h.empty()?nullptr:_wfopen(h.c_str(),L"wb"); if(!f) vm.raise("Ljava/io/FileNotFoundException;","this file cannot be created"); fclose(f); if(!a.o(0)->extra) a.o(0)->extra=new std::map<std::string,Val>; (*a.o(0)->extra)["host"]=R(vm.str(std::u16string(h.begin(),h.end()))); return Val(); });
+    N(FO,"write([B)V",[](VM&vm,Args&a)->Val{ Obj* o=a.o(0); if(!o->extra||!o->extra->count("host")||!a.o(1)) vm.raise("Ljava/io/IOException;","the file is not open"); auto&s=((Str*)(*o->extra)["host"].r)->s; Arr* x=(Arr*)a.o(1); std::string b; for(auto&v:x->v) b+=(char)asI(v); FILE* f=_wfopen(std::wstring(s.begin(),s.end()).c_str(),L"ab"); if(!f) vm.raise("Ljava/io/IOException;","the file could not be written"); bool ok=fwrite(b.data(),1,b.size(),f)==b.size(); ok=fclose(f)==0&&ok; if(!ok) vm.raise("Ljava/io/IOException;","the file could not be written"); return Val(); });
+    N(FO,"close()V",[](VM&,Args&)->Val{ return Val(); }); N(FO,"flush()V",[](VM&,Args&)->Val{ return Val(); }); }
   N("Landroid/os/Environment;","getExternalStorageDirectory()Ljava/io/File;",[](VM&vm,Args&)->Val{ return R(vm.newObj("Ljava/io/File;")); });
   N("Landroid/util/Log;","d(Ljava/lang/String;Ljava/lang/String;)I",[](VM&,Args&)->Val{ return I(0); }); N("Landroid/util/Log;","e(Ljava/lang/String;Ljava/lang/String;)I",[](VM&,Args&)->Val{ return I(0); });
   N("Landroid/util/Log;","e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I",[](VM&vm,Args&a)->Val{ vm.log("menu: "+U8(vm.toStr(a.o(1)))+" "+vm.describe(a.o(2))); return I(0); });

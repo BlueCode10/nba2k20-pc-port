@@ -8,7 +8,7 @@
 #include <thread>
 #include <atomic>
 namespace update{
-inline const char*VERSION="0.1.7";            // keep in step with nba.rc and the release tag
+inline const char*VERSION="0.1.8";            // keep in step with nba.rc and the release tag
 inline const char*API="https://api.github.com/repos/BlueCode10/nba2k20-pc-port/releases/latest";
 inline bool personal=false;                   // set to switch the update check off (UPDATE_URL still works, for tests)
 namespace w{ using H=void*; struct URLC{ DWORD size; LPWSTR scheme; DWORD schemeLen; int nScheme; LPWSTR host; DWORD hostLen; WORD port; LPWSTR user; DWORD userLen; LPWSTR pass; DWORD passLen; LPWSTR path; DWORD pathLen; LPWSTR extra; DWORD extraLen; };
