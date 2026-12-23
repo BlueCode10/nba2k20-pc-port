@@ -13,11 +13,5 @@ deps/
 *.CMG
 *.USR
 game/
-# private: the 12 SB MENU and SEB MODS fixes carry the mod's own text/offsets
-modmenu.h
-modmenu_data.h
-menuvm.h
-droid*.h
-dvm.h
-dex.h
+# not part of the mod
 sebfix.h

@@ -34,7 +34,7 @@ inline const KeyAct KEYACTS[]={
   {"up","Move up","Left stick",'W'},{"down","Move down","Left stick",'S'},{"left","Move left","Left stick",'A'},{"right","Move right","Left stick",'D'},
   {"dup","Dribble up","Right stick",VK_UP},{"ddown","Dribble down","Right stick",VK_DOWN},{"dleft","Dribble left","Right stick",VK_LEFT},{"dright","Dribble right","Right stick",VK_RIGHT},
   {"shoot","Shoot","X",VK_OEM_2},{"pass","Pass","A",VK_OEM_PERIOD},
-  {"post","Post up","Y twice",VK_OEM_COMMA},{"sprint","Sprint","RT",VK_SHIFT},{"defense","Tight defense","LT",VK_CONTROL},{"assist","Defensive assist","LB",'Q'},{"takeover","Takeover","R3",'E'},
+  {"post","Post up","Y",VK_OEM_COMMA},{"sprint","Sprint","RT",VK_SHIFT},{"defense","Tight defense","LT",VK_CONTROL},{"assist","Defensive assist","LB",'Q'},{"takeover","Takeover","R3",'E'},
   {"pause","Pause","Start",VK_RETURN},{"b","B button","B",'L'},{"rb","RB button","RB",0},{"l3","L3 button","L3",'C'},{"back","Back button","Back",VK_TAB}};
 enum{ K_UP,K_DOWN,K_LEFT,K_RIGHT,K_DUP,K_DDOWN,K_DLEFT,K_DRIGHT,K_SHOOT,K_PASS,K_POST,K_SPRINT,K_DEF,K_ASSIST,K_TAKEOVER,K_PAUSE,K_B,K_RB,K_L3,K_BACK,NKEYS };
 // keys that keep their own job and cannot be given to an action
@@ -47,11 +47,11 @@ struct Keys{ bool down[256]{},tap[256]{},used=false; double postAt=-9; int map[N
   void set(int vk,bool d){ if(vk<0||vk>255) return; if(d){ used=true; tap[vk]=true; } down[vk]=d; } void clear(){ memset(down,0,256); memset(tap,0,256); }
   bool mapped(int vk){ for(int i=0;i<NKEYS;i++) if(map[i]==vk) return true; return false; }
   void merge(XINPUT_GAMEPAD&g){ auto k=[&](int v){ return v>0&&v<256&&(down[v]||tap[v]); }; auto K=[&](int a){ return k(map[a]); };
-    static const std::pair<int,WORD> B[]={{K_SHOOT,XINPUT_GAMEPAD_X},{K_PASS,XINPUT_GAMEPAD_A},{K_B,XINPUT_GAMEPAD_B},{K_ASSIST,XINPUT_GAMEPAD_LEFT_SHOULDER},{K_RB,XINPUT_GAMEPAD_RIGHT_SHOULDER},{K_L3,XINPUT_GAMEPAD_LEFT_THUMB},{K_TAKEOVER,XINPUT_GAMEPAD_RIGHT_THUMB},{K_PAUSE,XINPUT_GAMEPAD_START},{K_BACK,XINPUT_GAMEPAD_BACK}};
+    static const std::pair<int,WORD> B[]={{K_SHOOT,XINPUT_GAMEPAD_X},{K_PASS,XINPUT_GAMEPAD_A},{K_POST,XINPUT_GAMEPAD_Y},{K_B,XINPUT_GAMEPAD_B},{K_ASSIST,XINPUT_GAMEPAD_LEFT_SHOULDER},{K_RB,XINPUT_GAMEPAD_RIGHT_SHOULDER},{K_L3,XINPUT_GAMEPAD_LEFT_THUMB},{K_TAKEOVER,XINPUT_GAMEPAD_RIGHT_THUMB},{K_PAUSE,XINPUT_GAMEPAD_START},{K_BACK,XINPUT_GAMEPAD_BACK}};
     for(auto[a,b]:B) if(K(a)) g.wButtons|=b;
     // 1-4 stay the D-pad unless one of them was given to an action
     static const std::pair<int,WORD> D[]={{'1',XINPUT_GAMEPAD_DPAD_UP},{'2',XINPUT_GAMEPAD_DPAD_RIGHT},{'3',XINPUT_GAMEPAD_DPAD_DOWN},{'4',XINPUT_GAMEPAD_DPAD_LEFT}}; for(auto[v,b]:D) if(k(v)&&!mapped(v)) g.wButtons|=b;
-    /* post up: the game wants Y tapped twice, so one press sends two quick Y taps */ { int v=map[K_POST]; if(v>0&&v<256&&tap[v]) postAt=now(); double t=now()-postAt; if(t<.06||(t>=.13&&t<.19)) g.wButtons|=XINPUT_GAMEPAD_Y; }
+    /* post up is Y, held as long as the key is held, the same as on a controller */
     auto st=[&](int l,int r,int u,int d,SHORT&X,SHORT&Y){ int x=K(r)-K(l), y=K(u)-K(d); if(x||y){ int m=x&&y?23170:32767; X=SHORT(x*m); Y=SHORT(y*m); } }; st(K_LEFT,K_RIGHT,K_UP,K_DOWN,g.sThumbLX,g.sThumbLY); st(K_DLEFT,K_DRIGHT,K_DUP,K_DDOWN,g.sThumbRX,g.sThumbRY); if(K(K_SPRINT)) g.bRightTrigger=255; if(K(K_DEF)) g.bLeftTrigger=255; memset(tap,0,256); }
 };
 struct Pad{ std::atomic<double> r3{0}; /* when R3 was last pressed */ Keys keys;  XINPUT_GAMEPAD last{}; int slot=-1; double nextLook=0,sent=0,active=0; bool test=getenv("TEST_PAD")!=nullptr; XINPUT_GAMEPAD fake{};
