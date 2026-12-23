@@ -43,7 +43,7 @@ RB has no key by default. Keys 1-4 are the D-pad. Esc, F11 and F1 keep their own
 
 ## Using it
 
-1. Download `nba2k20-pc-port-v0.1.5.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
+1. Download `nba2k20-pc-port-v0.1.6.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
 2. If you build `nba2k20.exe` yourself (below), put it next to that `angle` folder.
 3. Start `nba2k20.exe`. The launcher asks for the APK, the main OBB and the patch OBB (it only reads them), then press **PLAY**.
 
@@ -73,6 +73,8 @@ LLVM=/c/tools/llvm-mingw ./build.sh                        # makes out/nba2k20.e
 | `src/screen.h` | resolution, fullscreen, FPS cap |
 | `src/pad.h`, `src/takeover.h` | controller and keyboard, Takeover on R3 |
 | `src/cloth.h`, `src/warm.h`, `src/hitch.h`, `src/prof.h` | speed: cloth on helper threads, code translated ahead, frame-time logging |
+| `src/clothfast.h` | the heavy loops of the cloth step as PC code (checked by `tests/clothfasttest.cpp`) |
+| `src/cost.h` | writes to `last-run.txt` what each picture costs: processor, graphics chip, waiting |
 | `src/files.h`, `src/launcher.h` | finding and checking game files, the launcher |
 | `src/update.h` | the launcher's update check and download from GitHub Releases |
 | `src/modmenu.h`, `src/menuvm.h`, `src/dvm.h`, `src/dex.h`, `src/droid*.h` | runs the 12 SB MENU mod's floating menu (its own code from the APK), shared with the mod author's permission |
