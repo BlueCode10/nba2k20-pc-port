@@ -29,6 +29,7 @@ Every keyboard key can be changed on the launcher's **CONTROLS** page: click a k
 | / | X | Shoot (hold) | Steal |
 | . | A | Pass; twice: alley-oop | Switch player |
 | , | Y | Post up (hold) | Block or rebound |
+| / and , together | X + Y (Square + Triangle) | Self alley-oop, near the hoop | |
 | Arrow keys | Right stick | Dribble moves | Raise hands |
 | Ctrl | LT | | Tight defense, box out |
 | Q | LB | | Defensive assist |
@@ -43,7 +44,7 @@ RB has no key by default. Keys 1-4 are the D-pad. Esc, F11 and F1 keep their own
 
 ## Using it
 
-1. Download `nba2k20-pc-port-v0.2.0.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
+1. Download `nba2k20-pc-port-v0.2.1.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
 2. If you build `nba2k20.exe` yourself (below), put it next to that `angle` folder.
 3. Start `nba2k20.exe`. The launcher asks for the APK, the main OBB and the patch OBB (it only reads them), then press **PLAY**.
 
@@ -72,7 +73,8 @@ LLVM=/c/tools/llvm-mingw ./build.sh                        # makes out/nba2k20.e
 | `src/portrait.h`, `src/png.h` | loads the mod's scorer pictures in the background (checked by `tests/pngtest.cpp`) |
 | `src/media.h` | Android media decoding through Media Foundation (menu videos) |
 | `src/screen.h` | resolution, fullscreen, FPS cap |
-| `src/pad.h`, `src/takeover.h` | controller and keyboard, Takeover on R3 |
+| `src/pad.h`, `src/takeover.h`, `src/selfoop.h` | controller and keyboard, Takeover on R3, self alley-oop on X + Y |
+| `src/menufix.h` | stops a closed menu page from being read again (crash when Freestyle loaded after a match) |
 | `src/cloth.h`, `src/warm.h`, `src/hitch.h`, `src/prof.h` | speed: cloth on helper threads, code translated ahead, frame-time logging |
 | `src/clothfast.h` | the heavy loops of the cloth step as PC code (checked by `tests/clothfasttest.cpp`) |
 | `src/cost.h` | writes to `last-run.txt` what each picture costs: processor, graphics chip, waiting |

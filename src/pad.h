@@ -58,6 +58,13 @@ struct Pad{ std::atomic<double> r3{0}; /* when R3 was last pressed */ Keys keys;
   static float stick(int v,int dead){ float a=std::abs((float)v); if(a<=dead) return 0; a=std::min(1.f,(a-dead)/(32767.f-dead)); return v<0?-a:a; }
   static float trig(int v){ return v<30?0.f:(v-30)/225.f; }
   void key(int code,bool down){ Ev e{1,down?0:1,0,0,code}; e.src=0x501; pushEv(e); }
+  /* X + Y together (Square + Triangle) = self alley-oop, see selfoop.h. Only with the ball and close enough to the hoop is a press of X or Y held back for 50 ms to see if the other one follows;
+     releases are never held back, and everywhere else (threes, defense, menus) both buttons go straight through. */
+  std::atomic<double> oop{0},oopNear{0}; double xyAt[2]{}; WORD xySent=0; bool oopHold=false;
+  void combo(XINPUT_GAMEPAD&g){ const WORD XY=XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y; WORD raw=g.wButtons&XY; double t=now(); bool near_=t-oopNear.load()<.25; if(!raw) oopHold=false; if(oopHold){ g.wButtons&=~XY; xySent=0; xyAt[0]=xyAt[1]=0; return; }
+    WORD out=0; for(int i=0;i<2;i++){ WORD b=i?XINPUT_GAMEPAD_Y:XINPUT_GAMEPAD_X; if(raw&b){ if(!xyAt[i]) xyAt[i]=t; if((xySent&b)||!near_||t-xyAt[i]>=.05) out|=b; } else { if(xyAt[i]&&!(xySent&b)) out|=b; /* a quick tap */ xyAt[i]=0; } }
+    if(raw==XY&&near_&&!xySent){ oop=t; oopHold=true; g.wButtons&=~XY; return; }
+    xySent=out; g.wButtons=(g.wButtons&~XY)|out; }
   void apply(const XINPUT_GAMEPAD&g){ static const std::pair<WORD,int> K[]={{XINPUT_GAMEPAD_A,96},{XINPUT_GAMEPAD_B,97},{XINPUT_GAMEPAD_X,99},{XINPUT_GAMEPAD_Y,100},{XINPUT_GAMEPAD_LEFT_SHOULDER,102},{XINPUT_GAMEPAD_RIGHT_SHOULDER,103},{XINPUT_GAMEPAD_LEFT_THUMB,106},{XINPUT_GAMEPAD_RIGHT_THUMB,107},{XINPUT_GAMEPAD_START,108},{XINPUT_GAMEPAD_BACK,109}};
     for(auto[b,k]:K) if((g.wButtons^last.wButtons)&b) key(k,g.wButtons&b);
     double t=now(); if(g.wButtons&~last.wButtons&XINPUT_GAMEPAD_RIGHT_THUMB) r3=t; bool moved=g.sThumbLX!=last.sThumbLX||g.sThumbLY!=last.sThumbLY||g.sThumbRX!=last.sThumbRX||g.sThumbRY!=last.sThumbRY||g.bLeftTrigger!=last.bLeftTrigger||g.bRightTrigger!=last.bRightTrigger||((g.wButtons^last.wButtons)&15); if(moved) active=t;
@@ -71,5 +78,5 @@ struct Pad{ std::atomic<double> r3{0}; /* when R3 was last pressed */ Keys keys;
   bool read(bool focused,XINPUT_GAMEPAD&g){ if(!psStarted){ psStarted=true; if(!getenv("NO_PS_PAD")) ps.start(); } bool x=readX(focused,g); XINPUT_GAMEPAD p; if(ps.get(p)){ if(focused) mix(g,p); return true; } return x; }
   bool readX(bool focused,XINPUT_GAMEPAD&g){ g={}; double t=now(); XINPUT_STATE s{}; if(slot<0){ if(t<nextLook) return false; nextLook=t+2; for(int i=0;i<4;i++) if(!XInputGetState(i,&s)){ slot=i; std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] controller connected (slot %d)\n",t,i+1); break; } if(slot<0) return false; }
     if(XInputGetState(slot,&s)){ { std::lock_guard<std::mutex> l(logMx); printf("[%6.1f] controller disconnected\n",t); } slot=-1; return true; } if(focused) g=s.Gamepad; return true; }
-  void poll(bool focused){ XINPUT_GAMEPAD g{}; bool have=test?(g=fake,true):read(focused,g); if(keys.used){ keys.merge(g); have=true; } { static bool lg=getenv("PAD_LOG")!=nullptr; static WORD lb=0; if(lg&&g.wButtons!=lb){ printf("[%6.2f] pad buttons %04x\n",now(),g.wButtons); lb=g.wButtons; } } if(have) apply(g); }
+  void poll(bool focused){ XINPUT_GAMEPAD g{}; bool have=test?(g=fake,true):read(focused,g); if(keys.used&&!test){ keys.merge(g); have=true; } { static bool lg=getenv("PAD_LOG")!=nullptr; static WORD lb=0; if(lg&&g.wButtons!=lb){ printf("[%6.2f] pad buttons %04x\n",now(),g.wButtons); lb=g.wButtons; } } if(have){ combo(g); apply(g); } }
 }; inline Pad* pad;
