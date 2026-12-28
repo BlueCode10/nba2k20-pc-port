@@ -11,7 +11,7 @@ Not affiliated with or endorsed by 2K, Take-Two Interactive or the NBA.
 ## What works
 
 - Menus, matches, careers and saves, with sound
-- 540p to 4K, window or fullscreen (F11 / Alt+Enter), optional FPS cap (30/60/90)
+- 540p to 4K, window or fullscreen (F11 / Alt+Enter; a maximized window is filled, without black sides), optional FPS cap (30/60/90)
 - Mouse in menus (a click is a touch); keyboard, Xbox-style or PlayStation (DualShock 4 / DualSense, USB or Bluetooth) controller in matches; the phone's on-screen buttons stay hidden
 - R3 (or V) starts Takeover when the meter is full
 - A launcher to pick the APK, OBBs and graphics settings; it checks GitHub for a newer version and can update `nba2k20.exe` in place (game files, saves and settings stay)
@@ -45,7 +45,7 @@ RB has no key by default. Keys 1-4 are the D-pad. Esc, F11 and F1 keep their own
 
 ## Using it
 
-1. Download `nba2k20-pc-port-v0.2.3.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
+1. Download `nba2k20-pc-port-v0.2.4.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
 2. If you build `nba2k20.exe` yourself (below), put it next to that `angle` folder.
 3. Start `nba2k20.exe`. The launcher asks for the APK, the main OBB and the patch OBB (it only reads them), then press **PLAY**.
 

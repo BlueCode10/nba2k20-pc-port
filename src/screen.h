@@ -12,7 +12,11 @@ struct Screen{ int cap=0; /* most frames per second, 0 = no cap */ int W=1280,H=
   void save(int w,int h){ cfg.v["resolution"]=std::to_string(w)+"x"+std::to_string(h); cfg.v["fullscreen"]=full?"1":"0"; cfg.v["fpscap"]=std::to_string(cap); cfg.save(); }
   // called right before a picture is shown: waits until it is due
   void pace(){ static double due=0; if(!cap) return; double p=1.0/cap,t=now(); due+=p; if(due<t-p||due>t+p*2){ due=t; return; } if(due-t>.0015) nap(due-t-.001); while(now()<due) _mm_pause(); }
-  void layout(){ RECT r; GetClientRect(top,&r); int w=r.right,h=r.bottom; if(w<=0||h<=0||!view) return; int a=w,b=(int)((i64)w*H/W); if(b>h){b=h;a=(int)((i64)h*W/H);} MoveWindow(view,(w-a)/2,(h-b)/2,a,b,TRUE); }
+  void layout(){ RECT r; GetClientRect(top,&r); int w=r.right,h=r.bottom; if(w<=0||h<=0||!view) return; int a=w,b=(int)((i64)w*H/W); if(b>h){b=h;a=(int)((i64)h*W/H);} if(!full&&a*100>=w*85&&b*100>=h*85){ a=w; b=h; } /* a maximized window is a little wider than the picture (title bar, taskbar): filled, no black sides */ MoveWindow(view,(w-a)/2,(h-b)/2,a,b,TRUE); }
+  // pulling an edge or corner of the window keeps the picture's shape
+  void sizing(WPARAM edge,RECT&r){ RECT e{0,0,0,0}; AdjustWindowRect(&e,ST,FALSE); int bw=e.right-e.left,bh=e.bottom-e.top,w=std::max<int>(r.right-r.left-bw,320),h=std::max<int>(r.bottom-r.top-bh,180);
+    if(edge==WMSZ_TOP||edge==WMSZ_BOTTOM) w=(int)((i64)h*W/H); else h=(int)((i64)w*H/W); bool left=edge==WMSZ_LEFT||edge==WMSZ_TOPLEFT||edge==WMSZ_BOTTOMLEFT,up=edge==WMSZ_TOP||edge==WMSZ_TOPLEFT||edge==WMSZ_TOPRIGHT;
+    if(left) r.left=r.right-w-bw; else r.right=r.left+w+bw; if(up) r.top=r.bottom-h-bh; else r.bottom=r.top+h+bh; }
   // mouse position in the window -> position in the game's picture
   void map(float&x,float&y){ RECT r; GetClientRect(view,&r); POINT p{0,0}; MapWindowPoints(view,top,&p,1); if(r.right>0&&r.bottom>0){ x=std::clamp((x-p.x)*W/r.right,0.f,W-1.f); y=std::clamp((y-p.y)*H/r.bottom,0.f,H-1.f); } }
   void fullscreen(bool on){ full=on; if(on){ GetWindowPlacement(top,&place); if(place.showCmd==SW_HIDE) place.showCmd=SW_SHOWNORMAL; /* started fullscreen: coming back shows a normal window */ MONITORINFO m{sizeof m}; GetMonitorInfoA(MonitorFromWindow(top,MONITOR_DEFAULTTONEAREST),&m); SetWindowLongA(top,GWL_STYLE,WS_POPUP|WS_VISIBLE|WS_CLIPCHILDREN); SetWindowPos(top,HWND_TOP,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,m.rcMonitor.bottom-m.rcMonitor.top,SWP_FRAMECHANGED); }
