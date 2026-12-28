@@ -1,0 +1,194 @@
+# draws our own launcher icon from scratch (no game art, no photo, no logo files): python icon-draw.py <out folder>
+import sys,random,math
+from PIL import Image,ImageDraw,ImageFilter,ImageChops,ImageFont
+out=sys.argv[1]; N=1932; W=1024; K=W/N
+def P(pts): return [(x*K,y*K) for x,y in pts]
+def smooth(p,n=14):
+    r=[];m=len(p)
+    for i in range(m):
+        a,b,c,d=p[i-1],p[i],p[(i+1)%m],p[(i+2)%m]
+        for t in(j/n for j in range(n)):
+            r.append(tuple(.5*(2*b[k]+(c[k]-a[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(3*b[k]-a[k]-3*c[k]+d[k])*t**3) for k in(0,1)))
+    return r
+def mask(pts,sm=True):
+    m=Image.new('L',(W*2,W*2)); ImageDraw.Draw(m).polygon([(x*K*2,y*K*2) for x,y in(smooth(pts) if sm else pts)],fill=255); return m.resize((W,W),Image.LANCZOS)
+def grad(c0,c1,y0=0,y1=N,horiz=False):
+    g=Image.new('RGB',(1,W))
+    for y in range(W):
+        t=min(1,max(0,(y/K-y0)/(y1-y0))); g.putpixel((0,y),tuple(int(a+(b-a)*t) for a,b in zip(c0,c1)))
+    g=g.resize((W,W)); return g.transpose(Image.ROTATE_90).transpose(Image.FLIP_LEFT_RIGHT) if horiz else g
+def shift(m,dx,dy): return ImageChops.offset(m,int(dx*K),int(dy*K))
+def glow(im,m,col,blur,k=1.0):
+    g=m.filter(ImageFilter.GaussianBlur(blur*K)).point(lambda v:min(255,int(v*k))); return ImageChops.screen(im,Image.composite(Image.new('RGB',im.size,col),Image.new('RGB',im.size),g))
+def body(im,m,fill,rimL,rimR,w=46,sh=70):
+    layer=fill.copy() if isinstance(fill,Image.Image) else Image.new('RGB',im.size,fill)
+    inner=lambda dx,dy,b: ImageChops.multiply(m,ImageChops.invert(shift(m,dx,dy)).filter(ImageFilter.GaussianBlur(b*K)))
+    layer=Image.composite(Image.new('RGB',im.size,(18,4,8)),layer,inner(0,-sh,40).point(lambda v:int(v*.75)))   # shade below
+    if rimL: layer=ImageChops.screen(layer,Image.composite(Image.new('RGB',im.size,rimL),Image.new('RGB',im.size),inner(w,8,16)))
+    if rimR: layer=ImageChops.screen(layer,Image.composite(Image.new('RGB',im.size,rimR),Image.new('RGB',im.size),inner(-w,8,16)))
+    halo=m.filter(ImageFilter.GaussianBlur(20*K)).point(lambda v:int(v*.75)); im=Image.composite(Image.new('RGB',im.size,(14,2,6)),im,halo)
+    return Image.composite(layer,im,m)
+def text(t,font,sz,sk=0):
+    f=ImageFont.truetype(font,sz); b=f.getbbox(t); m=Image.new('L',(b[2]-b[0]+40,b[3]-b[1]+40)); ImageDraw.Draw(m).text((20-b[0],20-b[1]),t,font=f,fill=255)
+    if sk: h=m.height; m=m.transform((m.width+int(h*sk),h),Image.AFFINE,(1,sk,-h*sk,0,1,0),Image.BICUBIC)
+    return m.crop(m.getbbox())
+def title(im,parts,x0,x1,y0,y1,edge=0):   # parts: (text, colours); fills the box
+    ms=[text(t,'C:/Windows/Fonts/seguibl.ttf',500,.2 if i else 0) for t,_,i in parts]; H=max(m.height for m in ms); gap=[ -34 if i else 0 for i in range(len(ms))]
+    tot=sum(m.width for m in ms)+sum(gap); fx=(x1-x0)*K/tot; h=int((y1-y0)*K); x=x0*K; layers=[]
+    for m,(t,c,i),g in zip(ms,parts,gap):
+        x+=g*fx; m=m.resize((max(1,int(m.width*fx)),h),Image.LANCZOS); full=Image.new('L',im.size); full.paste(m,(int(x),int(y0*K))); layers.append((full,c)); x+=m.width
+    al=layers[0][0]
+    for f,_ in layers[1:]: al=ImageChops.lighter(al,f)
+    im=Image.composite(Image.new('RGB',im.size,(8,0,3)),im,al.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(5)).point(lambda v:int(v*.85)))
+    if edge: im=Image.composite(Image.new('RGB',im.size,(255,255,255)),im,al.filter(ImageFilter.MaxFilter(edge)))
+    for f,c in layers: im=Image.composite(grad(c[0],c[1],y0,y1),im,f)
+    return im
+def tint(im,m,col,k=1.0): return Image.composite(Image.new('RGB',im.size,col),im,m.point(lambda v:min(255,int(v*k))))
+def soft(m,b): return m.filter(ImageFilter.GaussianBlur(b*K))
+def strokes(qs,w,b=0,clip=None):   # soft lines: folds, muscles, light edges
+    m=Image.new('L',(W*2,W*2)); d=ImageDraw.Draw(m)
+    for q in qs:
+        n=len(q); p=[q[0]]+list(q)+[q[-1]]; r=[]
+        for i in range(1,n):
+            a,b0,c,e=p[i-1],p[i],p[i+1],p[i+2]
+            for t in(j/12 for j in range(13)): r.append(tuple(.5*(2*b0[k]+(c[k]-a[k])*t+(2*a[k]-5*b0[k]+4*c[k]-e[k])*t*t+(3*b0[k]-a[k]-3*c[k]+e[k])*t**3)*K*2 for k in(0,1)))
+        L=len(r)
+        for i,(x,y) in enumerate(r):   # thin at both ends
+            h=w*K*max(.25,math.sin(math.pi*(i+.5)/L)); d.ellipse((x-h,y-h,x+h,y+h),fill=255)
+            if i: d.line((r[i-1],(x,y)),fill=255,width=max(1,int(h*2)))
+    m=m.resize((W,W),Image.LANCZOS)
+    if b: m=soft(m,b)
+    return ImageChops.multiply(m,clip) if clip else m
+def grain(sd,cell,b=0):   # cloudy noise, 0..255
+    r=random.Random(sd); n=max(2,int(N/cell)); g=Image.new('L',(n,n)); g.putdata([r.randrange(256) for _ in range(n*n)]); g=g.resize((W,W),Image.BICUBIC); return soft(g,b) if b else g
+def smoke(sd,k):
+    g=ImageChops.multiply(grain(sd,330),grain(sd+1,150)); g=ImageChops.add(g,ImageChops.multiply(grain(sd+2,70),g).point(lambda v:v//3)); return g.point(lambda v:max(0,min(255,int((v-50)*k))))
+def curls(m,sd,n,col,rad,im):   # short curly hair
+    r=random.Random(sd); x0,y0,x1,y1=m.getbbox(); q=Image.new('L',(W*2,W*2)); d=ImageDraw.Draw(q)
+    for _ in range(n):
+        x,y=r.uniform(x0,x1)*2,r.uniform(y0,y1)*2; h=r.uniform(.6,1.2)*rad*K*2; a=r.randrange(360); d.arc((x-h,y-h,x+h,y+h),a,a+r.randrange(120,250),fill=r.randrange(90,255),width=2)
+    return tint(im,ImageChops.multiply(q.resize((W,W),Image.LANCZOS),m),col)
+WHITE=((255,255,255),(236,232,238)); RED=((255,98,92),(206,30,44)); HOT=((255,96,90),(255,44,52))
+def court(im):   # painted half court in perspective, the hoop stands on its baseline
+    def F(u,v): k=1800/(1800-v); return (200+(262+u)*k,1000+530*k)
+    seg=lambda a,b,n=24:[F(a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n) for i in range(n+1)]
+    arc=lambda cu,cv,q,a0,a1,n=60:[F(cu+q*math.cos(math.radians(a0+(a1-a0)*i/n)),cv+q*math.sin(math.radians(a0+(a1-a0)*i/n))) for i in range(n+1)]
+    floor=mask([(0,1404),(N,1404),(N,N),(0,N)],False); L=330; T=470; wear=grain(71,26).point(lambda v:min(255,60+int(v*1.25)))
+    im=tint(im,strokes([[(0,1408),(966,1408),(N,1408)]],16,14),(6,1,4),.9)
+    lane=mask([F(-L,0),F(L,0),F(L,T),F(-L,T)],False); im=tint(im,ImageChops.multiply(lane,wear),(176,28,42),.62)
+    im=tint(im,ImageChops.multiply(mask(arc(0,T,190,0,180),False),wear),(70,60,104),.6)
+    j=Image.new('L',(W,W)); d=ImageDraw.Draw(j)   # slab joints
+    for v in(-160,250,600): d.line(P(seg((-900,v),(2200,v))),fill=120,width=2)
+    for u in(760,1240): d.line(P(seg((u,-230),(u,790))),fill=120,width=2)
+    im=tint(im,ImageChops.multiply(j,floor),(12,3,8))
+    m=Image.new('L',(W*2,W*2)); d=ImageDraw.Draw(m); ln=lambda q,w: d.line([(x*K*2,y*K*2) for x,y in q],fill=255,width=int(w*K*2),joint='curve')   # white lines
+    ln(seg((-900,0),(2200,0)),11); ln(seg((-L,0),(-L,T)),13); ln(seg((L,0),(L,T)),13); ln(seg((-L,T),(L,T)),15); ln(arc(0,T,190,0,180),15); ln(arc(0,120,860,-8,188),15)
+    for a in range(188,352,24): ln(arc(0,T,190,a,a+12,8),11)
+    for v in(150,225,300,375):
+        for q in(-1,1): ln(seg((q*L,v),(q*(L+44),v),4),12)
+    im=tint(im,ImageChops.multiply(ImageChops.multiply(m.resize((W,W),Image.LANCZOS),wear),floor),(248,222,224),.95)
+    sh=Image.new('L',(W,W)); d=ImageDraw.Draw(sh); d.ellipse(P([(300,1590),(720,1680)]),fill=200); d.ellipse(P([(400,1500),(560,1560)]),fill=255); im=tint(im,soft(sh,22),(8,1,5),.65)   # shadow of the hoop
+    cr=[[(1010,1420),(1050,1490),(1030,1560),(1090,1640),(1075,1720)],[(1050,1490),(1130,1520),(1180,1580)],[(1090,1640),(1170,1670),(1210,1740)],[(1500,1932),(1540,1850),(1620,1820),(1660,1750)],[(1620,1820),(1700,1840),(1760,1810)],[(150,1420),(190,1500),(160,1580)],[(800,1932),(850,1880),(830,1820)]]
+    im=tint(im,strokes(cr,4),(10,2,6),.95); im=tint(im,shift(strokes(cr,2),4,4),(160,84,94),.5)
+    for q in([(1330,1640),(1450,1600),(1640,1604),(1760,1640),(1740,1690),(1600,1712),(1420,1704)],):   # wet patches with the neon in them
+        p=mask(q); im=tint(im,p,(150,40,58),.42); im=tint(im,ImageChops.multiply(p,strokes([[(x,y),(x+100,y+4),(x+210,y)] for x,y in((1470,1628),(1500,1650),(1450,1672),(150,1716),(140,1736))],7,5)),(255,150,162),.95); im=tint(im,ImageChops.multiply(p,ImageChops.invert(shift(p,0,5))),(255,190,198),.7)
+    d=ImageDraw.Draw(im); d.polygon(P([(1230,1440),(1350,1440),(1366,1478),(1236,1478)]),fill=(12,4,8),outline=(120,62,74))   # drain
+    for i in range(6): d.line(P([(1248+i*19,1443),(1254+i*20,1475)]),fill=(120,62,74),width=2)
+    for x in(770,1110): d.polygon(P([(x,1330),(x+20,1330),(x+20,1448),(x,1448)]),fill=(18,6,12)); d.line(P([(x,1330),(x,1448)]),fill=(180,54,68),width=2)   # bench
+    for y,h,c in((1250,24,(112,48,48)),(1284,24,(98,40,42)),(1326,26,(140,64,58))): d.rectangle(P([(740,y),(1160,y+h)]),fill=c); d.line(P([(740,y),(1160,y)]),fill=(236,120,116),width=2)
+    rn=random.Random(8)
+    for x0 in(30,250,640,1210,1480,1700,1880):   # weeds along the wall
+        for _ in range(9): x=x0+rn.uniform(-30,30); d.line(P([(x,1412),(x+rn.uniform(-16,16),1412-rn.uniform(18,52))]),fill=rn.choice([(92,34,44),(136,50,56),(56,18,28)]),width=2)
+    for _ in range(260): x,y=rn.uniform(0,N),rn.uniform(1420,N); d.point(P([(x,y)])[0],fill=rn.choice([(190,120,126),(24,6,12)]))
+    return im
+def scene(size):
+    big=size>=64; rnd=random.Random(20); im=grad((6,3,8),(70,8,20),0,760); im.paste(grad((120,14,28),(26,8,14),960,N).crop((0,int(985*K),W,W)),(0,int(985*K)))
+    z=Image.new('L',(W,W)); ImageDraw.Draw(z).ellipse(P([(250,480),(1700,1130)]),fill=255); im=glow(im,z,(235,36,50),150,.95)
+    d=ImageDraw.Draw(im)
+    if big: im=ImageChops.screen(im,Image.composite(Image.new('RGB',im.size,(120,34,48)),Image.new('RGB',im.size),ImageChops.multiply(smoke(5,1.2),grad((255,)*3,(60,)*3,0,900).convert('L')))); d=ImageDraw.Draw(im)
+    if size>=40:   # skyline, windows, train, fence
+        for x,w,t in((0,120,560),(150,150,430),(330,130,600),(460,130,420),(590,170,300),(760,120,500),(880,150,380),(1030,100,540),(1130,110,560),(1240,110,430),(1350,280,330),(1640,120,470),(1770,170,560)):
+            d.rectangle(P([(x,t),(x+w,960)]),fill=(38,8,18))
+            if big:
+                d.polygon(P([(x+w*.72,t),(x+w,t),(x+w,960),(x+w*.72,960)]),fill=(27,5,13)); d.line(P([(x,t),(x+w,t)]),fill=(150,40,54),width=2); d.line(P([(x,t),(x,960)]),fill=(110,26,40),width=1)
+                if w>125: d.rectangle(P([(x+w*.3,t-34),(x+w*.6,t)]),fill=(34,7,16)); d.line(P([(x+w*.45,t-34),(x+w*.45,t-120)]),fill=(60,14,24),width=2); d.ellipse(P([(x+w*.45-6,t-128),(x+w*.45+6,t-116)]),fill=(255,70,70))
+            for yy in range(t+30,900,44):
+                for xx in range(x+16,x+w-16,34):
+                    if rnd.random()<.42: d.rectangle(P([(xx,yy),(xx+15,yy+20)]),fill=rnd.choice([(255,170,96),(214,92,66),(150,40,44)]))
+        d.rectangle(P([(0,570),(1932,705)]),fill=(134,62,84)); d.rectangle(P([(0,570),(1932,590)]),fill=(196,120,140))
+        for xx in range(14,1932,96): d.rectangle(P([(xx,612),(xx+58,664)]),fill=(44,14,30))
+        if big:
+            d.line(P([(0,602),(N,602)]),fill=(228,150,164),width=1); d.line(P([(0,684),(N,684)]),fill=(92,34,54),width=3); d.rectangle(P([(0,705),(N,722)]),fill=(30,8,18))
+            for xx in range(14,1932,96):
+                d.line(P([(xx+8,656),(xx+30,618)]),fill=(168,96,112),width=2); d.line(P([(xx+77,592),(xx+77,704)]),fill=(96,40,60),width=1)
+            for xx in(284,860,1250,1640): d.rectangle(P([(xx-4,574),(xx+6,722)]),fill=(48,14,28)); d.ellipse(P([(xx+18,686),(xx+58,726)]),fill=(20,6,12))
+            for xx in(720,1294): d.line(P([(xx,470),(xx,740)]),fill=(30,8,16),width=5); d.line(P([(xx-34,470),(xx+34,470)]),fill=(30,8,16),width=5)
+            wires=strokes([[(0,500),(720,474),(1010,530),(1294,474),(N,520)],[(0,520),(720,486),(1010,552),(1294,486),(N,545)]],2); im=tint(im,wires,(20,5,12))
+            lamps=Image.new('L',(W,W)); ld=ImageDraw.Draw(lamps); [ld.ellipse(P([(xx-22,470),(xx+22,488)]),fill=255) for xx in(720,1294)]; im=glow(im,lamps,(255,150,120),46,3); im=tint(im,lamps,(255,236,214)); d=ImageDraw.Draw(im)
+        f=Image.new('L',(W,W)); fd=ImageDraw.Draw(f)
+        for xx in range(-400,N+400,46): fd.line(P([(xx,740),(xx+230,970)]),fill=70,width=1); fd.line(P([(xx+230,740),(xx,970)]),fill=70,width=1)
+        for xx in(40,560,1080,1600): fd.line(P([(xx,735),(xx,975)]),fill=170,width=4)
+        fd.line(P([(0,742),(N,742)]),fill=170,width=3); im=Image.composite(Image.new('RGB',im.size,(210,120,132)),im,f)
+        d=ImageDraw.Draw(im); d.rectangle(P([(0,985),(N,1400)]),fill=(52,16,24)); im.paste(grad((70,30,38),(20,8,12),1400,N).crop((0,int(1400*K),W,W)),(0,int(1400*K)))
+        if big:   # brick wall, painted court, puddles of light
+            br=Image.new('L',(W,W)); bd=ImageDraw.Draw(br)
+            for j,yy in enumerate(range(1000,1400,34)):
+                bd.line(P([(0,yy),(N,yy)]),fill=150,width=1)
+                for xx in range(-60+(j%2)*42,N,84): bd.line(P([(xx,yy),(xx,yy+34)]),fill=150,width=1)
+            im=tint(im,br,(20,5,10)); im=tint(im,ImageChops.multiply(grain(9,60),mask([(0,1000),(N,1000),(N,1400),(0,1400)],False)),(96,34,44),.35)
+            im=tint(im,ImageChops.multiply(grain(11,9),mask([(0,1405),(N,1405),(N,N),(0,N)],False)),(150,80,88),.22)
+            im=court(im)
+            im=tint(im,ImageChops.multiply(smoke(31,1.6),mask([(0,1420),(N,1420),(N,N),(0,N)],False)),(214,40,54),.4)
+        im=glow(im,z,(200,26,42),170,.45)
+    l=Image.new('L',(W,W)); ImageDraw.Draw(l).line(P([(0,988),(N,988)]),fill=255,width=int(16*K) if big else 14); im=glow(im,l,(255,40,60),60,2.6); im=glow(im,l,(255,60,80),16,1.6); im=Image.composite(Image.new('RGB',im.size,(255,214,218)),im,l)
+    if big: im=ImageChops.screen(im,Image.composite(Image.new('RGB',im.size,(226,70,86)),Image.new('RGB',im.size),ImageChops.multiply(smoke(21,1.5),soft(z,60))))
+    d=ImageDraw.Draw(im)
+    if size>=32:   # hoop on the left
+        G=lambda q:[(425+(x-352)*1.42,775+(y-835)*1.42) for x,y in q]; H=lambda q:P(G(q))
+        d.line(H([(372,770),(378,1366)]),fill=(30,8,14),width=int(34*K)); b=mask(G([(182,730),(182,690),(205,610),(270,560),(350,542),(430,560),(500,612),(526,690),(526,735),(470,758),(350,768),(240,755)])); im=body(im,b,grad((186,170,190),(120,92,112),540,770),None,(255,90,90),14,16); d=ImageDraw.Draw(im)
+        d.rectangle(H([(284,622),(422,738)]),outline=(60,10,18),width=int(22*K)); 
+        for i in range(7): x=286+i*20; d.line(H([(x,735),(306+(6-i)*13,835)]),fill=(240,214,220),width=3); d.line(H([(x,735),(300+i*14,835)]),fill=(240,214,220),width=3)
+        d.line(H([(278,732),(414,732)]),fill=(255,84,40),width=int(26*K))
+        if big:
+            for yy in(775,800): d.line(H([(302,yy),(400,yy)]),fill=(214,180,190),width=1)
+            d.line(H([(284,727),(410,727)]),fill=(255,190,140),width=2); im=tint(im,ImageChops.multiply(grain(41,22),b),(70,40,56),.35); im=tint(im,strokes([G([(196,650),(240,590),(350,556),(450,580),(510,650)])],4),(255,226,232),.8); d=ImageDraw.Draw(im); d.line(H([(362,780),(367,1360)]),fill=(220,60,74),width=2)
+    if big:   # padded pole on a bolted footing
+        pad=mask([(436,1330),(492,1330),(496,1500),(434,1500)],False); im=body(im,pad,(150,24,38),(255,90,96),None,14,20); d=ImageDraw.Draw(im)
+        for y in(1370,1460): d.line(P([(435,y),(495,y)]),fill=(244,214,218),width=3)
+        d.polygon(P([(408,1500),(522,1500),(534,1532),(396,1532)]),fill=(78,40,50)); d.line(P([(408,1500),(522,1500)]),fill=(214,120,130),width=2)
+        for x in(420,506): d.ellipse(P([(x-7,1508),(x+7,1520)]),fill=(214,170,176))
+    if big:   # neon sign
+        s=Image.new('L',(W,W)); sd=ImageDraw.Draw(s); sd.rectangle(P([(1560,1216),(1846,1350)]),outline=255,width=4); t=text('NEXT','C:/Windows/Fonts/segoeui.ttf',90).resize((int(236*K),int(80*K)),Image.LANCZOS); s.paste(t,(int(1586*K),int(1243*K))); im=glow(im,s,(255,40,66),34,2.6); im=Image.composite(Image.new('RGB',im.size,(255,190,198)),im,s)
+    d=ImageDraw.Draw(im)   # confetti
+    if size>=32:
+        for i in range(120 if big else 30):
+            x=rnd.uniform(1000,1920) if i%3 else rnd.uniform(30,1900); y=rnd.uniform(60,1900); s=rnd.uniform(14,40)*(1 if big else 1.5); a=rnd.uniform(0,6.3); r=rnd.uniform(.35,.8)
+            if (x<740 and 320<y<830) or (1500<x<1900 and 1160<y<1400) or 730<y<1200: continue
+            c,sn=math.cos(a),math.sin(a); d.polygon(P([(x+u*c-v*sn,y+u*sn+v*c) for u,v in((-s,-s*r),(s,-s*r*.6),(s*.9,s*r),(-s*.8,s*r*.7))]),fill=(cc:=rnd.choice([(232,40,52),(255,120,128),(180,18,34),(255,170,176)])))
+            if big: d.polygon(P([(x+u*c-v*sn,y+u*sn+v*c) for u,v in((-s*.8,s*r*.7),(s*.9,s*r),(s*.5,s*r*.25),(-s*.7,s*r*.1))]),fill=tuple(int(q*.68) for q in cc))
+    v=grad((0,0,0),(120,120,120),1450,N).convert('L'); im=Image.composite(Image.new('RGB',im.size,(8,0,4)),im,v)
+    return im
+def icon(size,full=False):
+    im=scene(size)
+    if size>=64: im=title(im,[('2K',RED,1),('20',WHITE,1)],216,1716,790,1170)
+    elif size>=40: im=title(im,[('2K',HOT,1),('20',WHITE,1)],110,1822,766,1166)
+    elif size>=32: im=title(im,[('2K',HOT,1),('20',WHITE,1)],90,1842,666,1266)
+    else: im=title(im,[('2K',((255,66,66),(214,16,30)),1)],170,1762,430,1500,61)   # too small for more
+    a=Image.new('L',(W*2,W*2)); m=(6 if size>=48 else 2)*W*2/256; ImageDraw.Draw(a).rounded_rectangle((m,m,W*2-m,W*2-m),46*W*2/256,fill=255); im.putalpha(a.resize((W,W),Image.LANCZOS)); r=im.resize((size,size),Image.LANCZOS)
+    if full: return r,im
+    return r.filter(ImageFilter.UnsharpMask(.6,60,0)) if size<=64 else r
+if __name__=='__main__':
+    S=[256,64,48,40,32,24,20,16]; 
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(4) as ex: J=[ex.submit(icon,s,s==256) for s in S]; I=[j.result() for j in J]
+    I[0],im=I[0]; I[0].save(out+'/icon256.png'); I[0].save(out+'/nba2k20.ico',sizes=[(s,s) for s in S],append_images=I[1:])
+    im.save(out+'/big.png')
+    sh=Image.new('RGB',(1000,300),(243,243,243)); ImageDraw.Draw(sh).rectangle((500,0,1000,300),fill=(32,32,32))
+    for ox in(0,500):
+        x=ox+8
+        for i in I: 
+            if x+i.width>ox+498: break
+            sh.paste(i,(x,20),i); x+=i.width+8
+        x=ox+280
+        for i in I[4:]: sh.paste(i,(x,120),i); x+=i.width+14
+    sh.save(out+'/sizes.png')
