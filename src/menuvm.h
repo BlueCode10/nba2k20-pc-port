@@ -68,11 +68,14 @@ inline void overrides(VM& v){
   O("Lpers/shengsheng/windowmod/MemorySDK;->getBase(ILjava/lang/String;Ljava/lang/String;I)J",[](VM&v,Args&a)->Val{ std::u16string n=v.toStr(a.o(1)); Bases b=bases?bases():Bases(); return J((s64)(n.find(u"fmod")!=std::u16string::npos?b.fmod:b.lib)); });
 }
 
-// load classes.dex/classes2.dex from the APK and build the menu; returns false (with error set) if anything fails
+// load every classes*.dex of the APK (repacked APKs number or merge them differently) and build the menu; returns false (with error set) if anything fails
+inline bool noMenu=false; // the APK was read, but the menu is not in it
 inline bool start(const std::function<bool(const std::string&,std::vector<u8>&)>& apk){
   error.clear(); delete vm; vm=new VM; VM& v=*vm; dhost.asset=apk;
-  for(const char* n:{"classes2.dex","classes.dex"}){ std::vector<u8> d; if(!apk(n,d)){ error=std::string("APK has no ")+n; return false; } if(!v.addDex(std::move(d))){ error=std::string("could not read ")+n; return false; } }
-  if(!v.files[0]->classIndex.count("Lpers/shengsheng/windowmod/MainWindow;")){ error="this APK has no 12 SB menu"; return false; }
+  noMenu=false; std::string have; for(int i=1;i<=20;i++){ std::string n=i==1?"classes.dex":"classes"+std::to_string(i)+".dex"; std::vector<u8> d; if(!apk(n,d)) continue; size_t sz=d.size(); bool ok=v.addDex(std::move(d)); have+=" "+n+"("+std::to_string(sz)+(ok?")":", not readable)"); }
+  printf("[menu] code files in the APK:%s\n",have.empty()?" none that can be read":have.c_str()); if(v.files.empty()){ error="no code file in the APK can be read"; return false; }
+  for(size_t i=0;i<v.files.size();i++) if(v.files[i]->classIndex.count("Lpers/shengsheng/windowmod/MainWindow;")){ std::rotate(v.files.begin(),v.files.begin()+i,v.files.begin()+i+1); break; } // the menu's own file is searched first
+  if(!v.files[0]->classIndex.count("Lpers/shengsheng/windowmod/MainWindow;")){ error="this APK has no 12 SB menu code"; noMenu=true; return false; }
   install(v); installViews(v); if(extraInstall) extraInstall(v); overrides(v); v.budget=400000000;
   try{
     theContext=v.newObj("Landroid/app/Activity;");

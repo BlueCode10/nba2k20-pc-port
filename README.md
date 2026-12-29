@@ -16,7 +16,6 @@ Not affiliated with or endorsed by 2K, Take-Two Interactive or the NBA.
 - R3 (or V) starts Takeover when the meter is full
 - A launcher to pick the APK, OBBs and graphics settings; it checks GitHub for a newer version and can update `nba2k20.exe` in place (game files, saves and settings stay)
 - Smoother on low-end CPUs without FMA (Intel Apollo Lake and similar), without lowering graphics settings
-- A short speed test at the first start; on slow processors with 4 or more threads the graphics commands get a thread of their own, and the first matches check whether that really helps
 - Modded APKs that bring their own add-on libraries and menu videos (tested with one mod), including the 12 SB MENU mod's own floating menu (F1 shows or hides it)
 
 ## Controls in a match
@@ -45,13 +44,11 @@ RB has no key by default. Keys 1-4 are the D-pad. Esc, F11 and F1 keep their own
 
 ## Using it
 
-1. Download `nba2k20-pc-port-v0.2.5.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
+1. Download `nba2k20-pc-port-v0.2.6.zip` from [Releases](https://github.com/BlueCode10/nba2k20-pc-port/releases) and unzip it into a folder of its own. It already has ANGLE (`libEGL.dll`, `libGLESv2.dll`) in its `angle` folder; ANGLE turns the game's OpenGL ES into Direct3D.
 2. If you build `nba2k20.exe` yourself (below), put it next to that `angle` folder.
 3. Start `nba2k20.exe`. The launcher asks for the APK, the main OBB and the patch OBB (it only reads them), then press **PLAY**.
 
 Saves and settings are kept in the `game` folder next to the exe. `last-run.txt` holds the log of the last game, `last-run-2.txt` to `last-run-5.txt` the ones before it.
-
-`game/drawing.txt` holds what the speed test and the matches decided about the graphics thread. Delete it to measure again, or add a line `force=on` or `force=off` to decide yourself.
 
 ## Building
 
@@ -84,7 +81,6 @@ LLVM=/c/tools/llvm-mingw ./build.sh                        # makes out/nba2k20.e
 | `src/cloth.h`, `src/warm.h`, `src/hitch.h`, `src/prof.h` | speed: cloth on helper threads, code translated ahead, frame-time logging |
 | `src/clothfast.h` | the heavy loops of the cloth step as PC code (checked by `tests/clothfasttest.cpp`) |
 | `src/soundfast.h` | the heavy loops of the sound library as PC code (checked by `tests/soundfasttest.cpp`) |
-| `src/drawsplit.h`, `src/splitpick.h` | graphics commands on a thread of their own, and the automatic choice when to use it |
 | `src/logs.h` | keeps the last five logs |
 | `src/cost.h` | writes to `last-run.txt` what each picture costs: processor, graphics chip, waiting |
 | `src/files.h`, `src/launcher.h` | finding and checking game files, the launcher |
