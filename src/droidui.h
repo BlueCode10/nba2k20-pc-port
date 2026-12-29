@@ -25,6 +25,13 @@ inline s32 childSpec(s32 parent,float padding,float dim){ s32 m=mode(parent); fl
 inline G::FontFamily* defaultFamily(){ static G::FontFamily* f=nullptr; if(!f){ f=new G::FontFamily(L"Segoe UI"); if(f->GetLastStatus()!=G::Ok){ delete f; f=G::FontFamily::GenericSansSerif()->Clone(); } } return f; }
 inline G::FontFamily* fam(View* v){ G::FontFamily* f=v->face&&v->face->font?(G::FontFamily*)v->face->font:nullptr; return f?f:defaultFamily(); }
 inline int fstyle(View* v){ int s=v->faceStyle|(v->face?v->face->style:0); G::FontFamily* f=fam(v); int gs=(s&1?G::FontStyleBold:0)|(s&2?G::FontStyleItalic:0); if(gs&&!f->IsStyleAvailable(gs)) gs=0; return gs; }
+// a picture of the menu: only its size is read at first, it is unpacked when it is first drawn (the menu has some 250, most never looked at)
+struct Pic{ std::vector<unsigned char> raw; G::Image* im=nullptr; int w=0,h=0; bool tried=false;
+  static G::Image* unpack(const std::vector<unsigned char>& b){ if(b.empty()) return nullptr; HGLOBAL hg=GlobalAlloc(GMEM_MOVEABLE,b.size()); if(!hg) return nullptr; memcpy(GlobalLock(hg),b.data(),b.size()); GlobalUnlock(hg); IStream* st=nullptr; if(CreateStreamOnHGlobal(hg,TRUE,&st)!=S_OK) return nullptr; G::Bitmap* t=G::Bitmap::FromStream(st); st->Release(); if(!t||t->GetLastStatus()!=G::Ok){ delete t; return nullptr; } G::Bitmap* own=t->Clone(0,0,t->GetWidth(),t->GetHeight(),PixelFormat32bppPARGB); delete t; return own; }
+  G::Image* get(){ if(!im&&!tried){ tried=true; im=unpack(raw); std::vector<unsigned char>().swap(raw); } return im; }
+  static Pic* make(const std::vector<unsigned char>& b,int& w,int& h){ Pic* p=new Pic; static const unsigned char sig[8]={0x89,'P','N','G',13,10,26,10}; auto be=[&](size_t i){ return (int)(b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3]); };
+    if(b.size()>45&&!memcmp(b.data(),sig,8)&&!memcmp(b.data()+12,"IHDR",4)&&be(16)>0&&be(20)>0){ p->w=be(16); p->h=be(20); p->raw=b; } else { p->tried=true; p->im=unpack(b); if(!p->im){ delete p; return nullptr; } p->w=p->im->GetWidth(); p->h=p->im->GetHeight(); } w=p->w; h=p->h; return p; } };
+inline G::Image* pic(void* p){ return p?((Pic*)p)->get():nullptr; }
 inline G::Graphics& measurer(){ static G::Bitmap* b=new G::Bitmap(4,4,PixelFormat32bppPARGB); static G::Graphics* g=new G::Graphics(b); static bool init=false; if(!init){ init=true; g->SetTextRenderingHint(G::TextRenderingHintAntiAlias); } return *g; }
 inline const G::StringFormat& tfmt(){ static G::StringFormat* f=nullptr; if(!f){ f=G::StringFormat::GenericTypographic()->Clone(); f->SetFormatFlags(f->GetFormatFlags()|G::StringFormatFlagsMeasureTrailingSpaces|G::StringFormatFlagsNoWrap); f->SetTrimming(G::StringTrimmingNone); } return *f; }
 inline std::wstring WS(const std::u16string& s){ return std::wstring(s.begin(),s.end()); }
@@ -124,7 +131,7 @@ inline void drawDrawable(G::Graphics& g,Drawable* d,float x,float y,float w,floa
   if(d->type==2){ for(size_t i=0;i<d->layers.size();i++){ float lx=x,ly=y,lw2=w,lh2=h; if(i<d->lparams.size()){ auto&p=d->lparams[i]; lx+=p[3]; ly+=p[4]; lw2-=p[3]+p[5]; lh2-=p[4]+p[6]; int gr=p[2]<0?0x77:(int)p[2];
         if(p[0]>=0){ float nw=p[0]; lx+= (gr&7)==5?lw2-nw:(gr&7)==1?(lw2-nw)/2:(gr&7)==7?0:0; if((gr&7)!=7) lw2=nw; } if(p[1]>=0){ float nh=p[1]; ly+= (gr&0x70)==0x50?lh2-nh:(gr&0x70)==0x10?(lh2-nh)/2:0; if((gr&0x70)!=0x70) lh2=nh; } }
       drawDrawable(g,d->layers[i],lx,ly,lw2,lh2,alpha); } return; }
-  if(d->type==3){ if(d->bmp) { G::ImageAttributes ia; G::ColorMatrix cm={1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,alpha,0, 0,0,0,0,1}; ia.SetColorMatrix(&cm); g.DrawImage((G::Image*)d->bmp,G::RectF(x,y,w,h),0,0,(float)((G::Image*)d->bmp)->GetWidth(),(float)((G::Image*)d->bmp)->GetHeight(),G::UnitPixel,&ia); } return; }
+  if(d->type==3){ if(G::Image* im=pic(d->bmp)) { G::ImageAttributes ia; G::ColorMatrix cm={1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,alpha,0, 0,0,0,0,1}; ia.SetColorMatrix(&cm); g.DrawImage(im,G::RectF(x,y,w,h),0,0,(float)im->GetWidth(),(float)im->GetHeight(),G::UnitPixel,&ia); } return; }
   float r4[4]; if(d->radii.size()>=8){ r4[0]=d->radii[0]; r4[1]=d->radii[2]; r4[2]=d->radii[4]; r4[3]=d->radii[6]; } else for(float&r:r4) r=d->radius;
   float inset=d->strokeW>0?d->strokeW/2:0; G::GraphicsPath p; if(d->shape==1) p.AddEllipse(x+inset,y+inset,w-2*inset,h-2*inset); else path(p,x+inset,y+inset,w-2*inset,h-2*inset,r4);
   if(!d->colors.empty()&&!d->hasColor){ std::vector<u32> cs=d->colors; if(cs.size()==1) cs.push_back(cs[0]);
@@ -149,7 +156,7 @@ inline void drawText(G::Graphics& g,View* v,float alpha){ std::u16string t=shown
     else { G::SolidBrush b(C(col,alpha)); g.DrawString(w.c_str(),(int)w.size(),&fo,G::PointF(x,ly),&tfmt(),&b); }
     if(caret&&i+1==lines.size()){ float cx=x+(v->text.empty()?0:tw); G::Pen p(C(v->color,alpha),std::max(1.f,v->textSize/14)); g.DrawLine(&p,cx+1,ly+lhh*0.1f,cx+1,ly+lhh*0.9f); } }
   g.SetClip(&keep); }
-inline void drawImage(G::Graphics& g,View* v,float alpha){ G::Image* img=v->bitmap?(G::Image*)v->bitmap->img:v->imgD&&v->imgD->type==3?(G::Image*)v->imgD->bmp:nullptr;
+inline void drawImage(G::Graphics& g,View* v,float alpha){ G::Image* img=v->bitmap?pic(v->bitmap->img):v->imgD&&v->imgD->type==3?pic(v->imgD->bmp):nullptr;
   float L=v->pad[0],T=v->pad[1],W=v->w-v->pad[0]-v->pad[2],H=v->h-v->pad[1]-v->pad[3]; if(W<=0||H<=0) return;
   if(!img){ if(v->imgD) drawDrawable(g,v->imgD,L,T,W,H,alpha); return; }
   float iw=(float)img->GetWidth(), ih=(float)img->GetHeight(); float dx=L,dy=T,dw=W,dh=H; int st=v->scaleType;
@@ -244,7 +251,7 @@ inline void installCanvas(VM& vm){
   N(CV,"drawText(Ljava/lang/String;FFLandroid/graphics/Paint;)V",[](VM&vm,Args&a)->Val{ if(!curG) return Val(); Obj* p=a.o(4); float ts=p&&p->extra&&p->extra->count("ts")?asF((*p->extra)["ts"]):12; Typeface* t=p&&p->extra&&p->extra->count("face")?dynamic_cast<Typeface*>((*p->extra)["face"].r):nullptr; G::FontFamily* f=t&&t->font?(G::FontFamily*)t->font:defaultFamily();
     std::u16string s=vm.toStr(a.o(1)); std::wstring w=WS(s); int al=p&&p->extra&&p->extra->count("align")?asI((*p->extra)["align"]):0; float x=a.f(2); float tw=textWidth(f,0,ts,s); if(al==1) x-=tw/2; else if(al==2) x-=tw;
     UINT16 em=f->GetEmHeight(0), asc=f->GetCellAscent(0); float y=a.f(3)-(em?ts*asc/em:ts*0.8f); G::Font fo(f,ts,0,G::UnitPixel); G::SolidBrush b(C(pcolor(p),curAlpha)); curG->DrawString(w.c_str(),(int)w.size(),&fo,G::PointF(x,y),&tfmt(),&b); return Val(); });
-  auto bmp=[](Obj* b,float l,float t,float r,float bt){ if(!curG) return; Bitmap* bm=dynamic_cast<Bitmap*>(b); if(!bm||!bm->img) return; curG->DrawImage((G::Image*)bm->img,G::RectF(l,t,r-l,bt-t)); };
+  auto bmp=[](Obj* b,float l,float t,float r,float bt){ if(!curG) return; Bitmap* bm=dynamic_cast<Bitmap*>(b); G::Image* im=bm?pic(bm->img):nullptr; if(!im) return; curG->DrawImage(im,G::RectF(l,t,r-l,bt-t)); };
   N(CV,"drawBitmap(Landroid/graphics/Bitmap;FFLandroid/graphics/Paint;)V",[bmp](VM&,Args&a)->Val{ Bitmap* bm=dynamic_cast<Bitmap*>(a.o(1)); if(bm) bmp(bm,a.f(2),a.f(3),a.f(2)+bm->w,a.f(3)+bm->h); return Val(); });
   N(CV,"drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/RectF;Landroid/graphics/Paint;)V",[bmp](VM&,Args&a)->Val{ Obj* r=a.o(3); bmp(a.o(1),rf(r,"left"),rf(r,"top"),rf(r,"right"),rf(r,"bottom")); return Val(); });
   N(CV,"drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/Rect;Landroid/graphics/Paint;)V",[bmp](VM&,Args&a)->Val{ Obj* r=a.o(3); bmp(a.o(1),rf(r,"left"),rf(r,"top"),rf(r,"right"),rf(r,"bottom")); return Val(); });

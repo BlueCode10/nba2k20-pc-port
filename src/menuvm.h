@@ -98,7 +98,7 @@ inline bool start(const std::function<bool(const std::string&,std::vector<u8>&)>
     try{ v.callStatic("Lpres/shengsheng/sngui/SNGui;","setFontSizeALL","(F)V",{F(13)}); } catch(JThrow&e){ v.log("font size set-up: "+v.describe(e.ex)); }
     v.budget=400000000;
     Val r=v.callStatic("Lpers/shengsheng/windowmod/MainWindow;","intView","(Landroid/content/Context;)Landroid/view/View;",{R(theContext)});
-    root=V(r.r); if(!root){ error="menu code returned no view"; return false; }
+    printf("[menu] steps used: %lld\n",400000000-v.budget); root=V(r.r); if(!root){ error="menu code returned no view"; return false; }
   } catch(JThrow& e){ error="menu code stopped: "+v.describe(e.ex); return false; }
   catch(std::exception& e){ error=std::string("menu engine error: ")+e.what(); return false; }
   return true; }

@@ -104,6 +104,12 @@ struct VM {
   s32 hash(Obj* a){ if(!a) return 0; if(auto x=dynamic_cast<Str*>(a)){ s32 h=0; for(char16_t c:x->s) h=31*h+c; return h; } if(auto x=dynamic_cast<Box*>(a)) return (s32)(x->v.p^(x->v.p>>32)); return (s32)(intptr_t)a; }
 
   Val run(Method* m,Args& a);
+  // what a call or field in the menu's code leads to never changes, so it is looked up by name only the first time
+  struct Site{ std::string key; Klass* cls=nullptr; Klass* forK=nullptr; Method* to=nullptr; Method* direct=nullptr; Klass* slotK=nullptr; int slot=-1; Val* st=nullptr; };
+  std::unordered_map<File*,std::pair<std::vector<Site>,std::vector<Site>>> sites; // methods, fields
+  std::pair<std::vector<Site>,std::vector<Site>>& sitesOf(File* f){ auto& s=sites[f]; if(s.first.empty()){ s.first.resize(f->methods.size()+1); s.second.resize(f->fields.size()+1); } return s; }
+  Val& fieldAt(Obj* o,File* f,std::vector<Site>& t,u32 i){ Site& s=t[i]; if(o&&s.slotK==o->k&&s.slot<(int)o->f.size()) return o->f[s.slot]; auto&fi=f->fields[i]; if(o){ int n=slot(o->k,fi.name+":"+fi.type); if(n>=0&&n<(int)o->f.size()){ s.slotK=o->k; s.slot=n; } } return ifield(o,fi.name,fi.type); }
+  Val& staticAt(File* f,std::vector<Site>& t,u32 i){ Site& s=t[i]; if(s.st) return *s.st; auto&fi=f->fields[i]; Val& v=sfield(fi.cls,fi.name); if(find(fi.cls)->init==2) s.st=&v; return v; }
 };
 
 // ---------------- the interpreter ----------------
@@ -111,7 +117,7 @@ inline Val VM::run(Method* m,Args& a){
   if(!m->codeReady){ m->code=m->f->code(m->codeOff); m->codeReady=true; }
   const Code& c=m->code; File* f=m->f; std::vector<Val> r(c.regs);
   { int reg=c.regs-c.ins, ai=0; if(!m->isStatic()){ r[reg++]=a.v[ai++]; } for(size_t i=1;i<m->shorty.size();i++){ char t=m->shorty[i]; if(ai<(int)a.v.size()) r[reg]=a.v[ai]; ai++; reg+=(t=='J'||t=='D')?2:1; } }
-  const u16* in=c.insns; u32 pc=0; Obj* pending=nullptr; Val res;
+  auto& known=sitesOf(f); auto& kCalls=known.first; auto& kFields=known.second; const u16* in=c.insns; u32 pc=0; Obj* pending=nullptr; Val res;
   auto A4=[&](u16 x){ return (x>>8)&0xf; }; auto B4=[&](u16 x){ return x>>12; };
   auto i32at=[&](u32 p){ return (s32)(in[p]|(u32(in[p+1])<<16)); };
   auto gatherArgs=[&](u16 ins,u32 p,bool range,Method* target,const std::string&shorty,bool hasThis,Args& out){ std::vector<u32> regs; if(range){ u32 n=ins>>8, first=in[p+2]; for(u32 k=0;k<n;k++) regs.push_back(first+k); } else { u32 n=ins>>12, g=(ins>>8)&0xf, w=in[p+2]; u32 all[5]={w&0xf,(w>>4)&0xf,(w>>8)&0xf,(w>>12)&0xf,g}; for(u32 k=0;k<n;k++) regs.push_back(all[k]); }
@@ -165,15 +171,15 @@ inline Val VM::run(Method* m,Args& a){
           case 0x44: case 0x45: case 0x46: case 0x47: case 0x48: case 0x49: case 0x4a:{ Arr* x=(Arr*)r[in[pc+1]&0xff].r; s32 i=asI(r[in[pc+1]>>8]); if(!x) raise("Ljava/lang/NullPointerException;","array"); if(i<0||i>=(s32)x->v.size()) raise("Ljava/lang/ArrayIndexOutOfBoundsException;",std::to_string(i)); r[AA]=x->v[i]; pc+=2; break; }
           case 0x4b: case 0x4c: case 0x4d: case 0x4e: case 0x4f: case 0x50: case 0x51:{ Arr* x=(Arr*)r[in[pc+1]&0xff].r; s32 i=asI(r[in[pc+1]>>8]); if(!x) raise("Ljava/lang/NullPointerException;","array"); if(i<0||i>=(s32)x->v.size()) raise("Ljava/lang/ArrayIndexOutOfBoundsException;",std::to_string(i)); Val v=r[AA];
             if(op==0x4e) v.p=(u32)(asI(v)&1); else if(op==0x4f) v.p=(u32)(s32)(s8)asI(v); else if(op==0x50) v.p=(u32)(u16)asI(v); else if(op==0x51) v.p=(u32)(s32)(s16)asI(v); x->v[i]=v; pc+=2; break; }
-          case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57: case 0x58:{ auto&fi=f->fields[in[pc+1]]; r[A4(ins)]=ifield(r[B4(ins)].r,fi.name,fi.type); pc+=2; break; }
-          case 0x59: case 0x5a: case 0x5b: case 0x5c: case 0x5d: case 0x5e: case 0x5f:{ auto&fi=f->fields[in[pc+1]]; ifield(r[B4(ins)].r,fi.name,fi.type)=r[A4(ins)]; pc+=2; break; }
-          case 0x60: case 0x61: case 0x62: case 0x63: case 0x64: case 0x65: case 0x66:{ auto&fi=f->fields[in[pc+1]]; r[AA]=sfield(fi.cls,fi.name); pc+=2; break; }
-          case 0x67: case 0x68: case 0x69: case 0x6a: case 0x6b: case 0x6c: case 0x6d:{ auto&fi=f->fields[in[pc+1]]; sfield(fi.cls,fi.name)=r[AA]; pc+=2; break; }
+          case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57: case 0x58:r[A4(ins)]=fieldAt(r[B4(ins)].r,f,kFields,in[pc+1]); pc+=2; break;
+          case 0x59: case 0x5a: case 0x5b: case 0x5c: case 0x5d: case 0x5e: case 0x5f:fieldAt(r[B4(ins)].r,f,kFields,in[pc+1])=r[A4(ins)]; pc+=2; break;
+          case 0x60: case 0x61: case 0x62: case 0x63: case 0x64: case 0x65: case 0x66:r[AA]=staticAt(f,kFields,in[pc+1]); pc+=2; break;
+          case 0x67: case 0x68: case 0x69: case 0x6a: case 0x6b: case 0x6c: case 0x6d:staticAt(f,kFields,in[pc+1])=r[AA]; pc+=2; break;
           case 0x6e: case 0x6f: case 0x70: case 0x71: case 0x72: case 0x74: case 0x75: case 0x76: case 0x77: case 0x78:{
-            bool range=op>=0x74; u8 kind=range?op-0x74+0x6e:op; auto&mi=f->methods[in[pc+1]]; const Proto&pr=f->protos[mi.proto]; std::string key=mi.name+pr.desc; Args args; gatherArgs(ins,pc,range,nullptr,pr.shorty,kind!=0x71,args);
+            bool range=op>=0x74; u8 kind=range?op-0x74+0x6e:op; auto&mi=f->methods[in[pc+1]]; const Proto&pr=f->protos[mi.proto]; Site& at=kCalls[in[pc+1]]; if(at.key.empty()){ at.key=mi.name+pr.desc; at.cls=find(mi.cls); } const std::string& key=at.key; Args args; gatherArgs(ins,pc,range,nullptr,pr.shorty,kind!=0x71,args);
             Method* target=nullptr;
-            if(kind==0x71||kind==0x70||kind==0x6f){ Klass* k=find(mi.cls); if(kind==0x71) initClass(k); target=lookup(k,key); }
-            else { Obj* self=args.v[0].r; if(!self) raise("Ljava/lang/NullPointerException;","calling "+mi.cls+"->"+mi.name); target=lookup(self->k,key); if(!target) target=lookup(find(mi.cls),key); }
+            if(kind==0x71||kind==0x70||kind==0x6f){ if(kind==0x71) initClass(at.cls); if(!at.direct) at.direct=lookup(at.cls,key); target=at.direct; }
+            else { Obj* self=args.v[0].r; if(!self) raise("Ljava/lang/NullPointerException;","calling "+mi.cls+"->"+mi.name); if(at.forK==self->k) target=at.to; else { target=lookup(self->k,key); if(!target) target=lookup(at.cls,key); if(target){ at.forK=self->k; at.to=target; } } }
             if(!target){ if(kind!=0x71&&args.v[0].r&&(mi.name=="toString"||mi.name=="hashCode"||mi.name=="equals")){ Obj*o=args.v[0].r; res=mi.name=="toString"?R(str(toStr(o)==u"null"?u"obj":toStr(o))):mi.name=="hashCode"?I(hash(o)):Z(eq(o,args.v[1].r)); pc+=3; break; }
               if(mi.name=="<init>"){ res=Val(); pc+=3; break; }
               Klass* nk=find(mi.cls); while(nk&&nk->f) nk=nk->super; if(nk&&nk->name!="Ljava/lang/Object;"){ warn("not available on PC (skipped): "+mi.cls+"->"+key); res=Val(); pc+=3; break; }

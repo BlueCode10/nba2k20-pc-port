@@ -14,8 +14,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "NBA 2K20 Mobile PC port and launcher (personal test)"
       VALUE "ProductName", "NBA 2K20 Mobile PC port (unofficial, personal test)"
-      VALUE "FileVersion", "0.2.4.0"
-      VALUE "ProductVersion", "0.2.4.0"
+      VALUE "FileVersion", "0.2.5.0"
+      VALUE "ProductVersion", "0.2.5.0"
       VALUE "InternalName", "nba2k20"
       VALUE "OriginalFilename", "nba2k20.exe"
       VALUE "Comments", "Unofficial. Translates ARM64 code with the open-source dynarmic library. Contains no game files."
